@@ -1,0 +1,2769 @@
+@extends('layouts.app')
+
+
+
+
+
+
+
+@section('content')
+
+
+
+<div class="page-wrapper">
+
+
+
+    <div class="row page-titles">
+
+
+
+        <div class="col-md-5 align-self-center">
+
+
+
+            <h3 class="text-themecolor">{{trans('lang.driver_plural')}}</h3>
+
+
+
+        </div>
+
+
+
+
+
+
+
+        <div class="col-md-7 align-self-center">
+
+
+
+            <ol class="breadcrumb">
+
+
+
+                <li class="breadcrumb-item"><a href="{{url('/dashboard')}}">{{trans('lang.dashboard')}}</a></li>
+
+
+
+                <li class="breadcrumb-item"><a href="{!! route('drivers') !!}">{{trans('lang.driver_plural')}}</a>
+
+
+
+                </li>
+
+
+
+                <li class="breadcrumb-item active">{{trans('lang.driver_edit')}}</li>
+
+
+
+            </ol>
+
+
+
+        </div>
+
+
+
+    </div>
+
+
+
+    <div class="container-fluid">
+
+
+
+        <div class="card  pb-4">
+
+
+
+            <div class="card-body">
+
+
+
+
+
+
+
+                <div class="error_top"></div>
+
+
+
+                <div class="row restaurant_payout_create">
+
+
+
+                    <div class="restaurant_payout_create-inner">
+
+                    <input type="hidden" id="distanceType" />
+
+
+                        <fieldset>
+
+
+
+                            <legend>{{trans('lang.driver_details')}}</legend>
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.user_name')}}<span
+
+                                        class="required-field"></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="text" class="form-control user_name">
+
+
+
+                                    <div class="form-text text-muted">
+
+
+
+                                        {{ trans("lang.user_name_help") }}
+
+
+
+                                    </div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.email')}}<span
+
+                                        class="required-field"></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="text" class="form-control user_email">
+
+
+
+                                    <div class="form-text text-muted">
+
+
+
+                                        {{ trans("lang.user_email_help") }}
+
+
+
+                                    </div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <div class="form-group row width-50" id="phone-box">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.country_code')}}<span
+
+                                        class="required-field"></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <select name="country" id="country_selector" class="form-control country_code">
+
+
+
+                                        <option value="">{{ trans("lang.user_country_code_help") }}</option>
+
+
+
+                                        @foreach($countries_data as $country)
+
+
+
+                                            <option value="{{$country->phoneCode}}">{{$country->countryName}}
+
+
+
+                                                (+{{$country->phoneCode}})
+
+
+
+                                            </option>
+
+
+
+                                        @endforeach
+
+
+
+                                    </select>
+
+
+
+                                    <div class="form-text text-muted">
+
+
+
+                                        {{ trans("lang.user_country_code_help") }}
+
+
+
+                                    </div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.user_phone')}}<span
+
+                                        class="required-field"></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="text" class="form-control user_phone">
+
+
+
+                                    <div class="form-text text-muted w-50">
+
+
+
+                                        {{ trans("lang.user_phone_help") }}
+
+
+
+                                    </div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.user_service')}}<span
+
+                                        class="required-field"></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <select id='user_service' class="form-control" required>
+
+
+
+                                        <option value="">{{trans('lang.user_service_help')}}</option>
+
+
+
+                                    </select>
+
+
+
+                                    <div class="form-text text-muted">
+
+
+
+                                        {{ trans("lang.user_service_help") }}
+
+
+
+                                    </div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.zone')}}<span
+
+                                        class="required-field"></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <select id='zone' class="form-control" multiple required></select>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <div class="form-group row width-100">
+
+
+
+                                <div class="col-12">
+
+
+
+                                    <h6>{{ trans("lang.know_your_cordinates") }} <a target="_blank"
+
+                                            href="https://www.latlong.net/">{{
+
+
+
+    trans("lang.latitude_and_longitude_finder") }}</a></h6>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.user_latitude')}}<span
+
+                                        class="required-field"></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="number" class="form-control user_latitude">
+
+
+
+                                    <div class="form-text text-muted">{{trans('lang.user_latitude_help')}}</div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.user_longitude')}}<span
+
+                                        class="required-field"></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="number" class="form-control user_longitude">
+
+
+
+                                    <div class="form-text text-muted">{{trans('lang.user_longitude_help')}}</div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.profile_image')}}</label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="file" onChange="handleFileSelect(event)" class="" id="userImage">
+
+
+
+                                    <div class="form-text text-muted">{{trans('lang.profile_image_help')}}</div>
+
+
+
+                                </div>
+
+
+
+                                <div class="placeholder_img_thumb user_image"></div>
+
+
+
+                                <div id="uploding_image"></div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <div class="form-check width-100">
+
+
+
+                                <input type="checkbox" class="col-7 form-check-inline is_active" id="is_active">
+
+
+
+                                <label class="col-3 control-label"
+
+                                    for="is_active">{{trans('lang.document_verification')}}</label>
+
+
+
+                            </div>
+
+
+
+                        </fieldset>
+
+                        <fieldset>
+
+                            <legend>{{ trans('lang.subscription_model') }}</legend>
+
+                           
+
+                            <div class="form-group row width-100">
+
+                                <label class="col-4 control-label">{{ trans('lang.change_expiry_date') }}</label>
+
+                                <div class="col-7">
+
+                                    <input type="date" name="change_expiry_date" class="form-control"
+
+                                        id="change_expiry_date" value="">
+
+                                </div>
+
+                            </div>
+
+                            <input type="hidden" id="subscriptionPlanId">
+
+                        </fieldset>
+
+                        <fieldset>
+
+
+
+                            <legend>{{trans('lang.vehicle_information')}}</legend>
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.seats')}}<span
+
+                                        class="required-field"></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="text" class="form-control vehicle_seats">
+
+
+
+                                    <div class="form-text text-muted">{{trans('lang.vehicle_seats_help')}}</div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.type')}}<span
+
+                                        class="required-field"></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <select id='vehicle_type' class="form-control" required>
+
+
+
+                                        <option value="">{{trans('lang.vehicle_type_help')}}</option>
+
+
+
+                                    </select>
+
+
+
+                                    <div class="form-text text-muted">
+
+
+
+                                        {{ trans("lang.vehicle_type_help") }}
+
+
+
+                                    </div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+                            @php
+
+
+
+$colorArray = [
+
+
+
+    'Red',
+
+
+
+    'Black',
+
+
+
+    'White',
+
+
+
+    'Blue',
+
+
+
+    'Green',
+
+
+
+    'Orange',
+
+
+
+    'Silver',
+
+
+
+    'Gray',
+
+
+
+    'Yellow',
+
+
+
+    'Brown',
+
+
+
+    'Gold',
+
+
+
+    'Beige',
+
+
+
+    'Purple'
+
+
+
+];
+
+
+
+                            @endphp
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.vehicle_color')}}<span
+
+                                        class="required-field"></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <select name="vehicle_color" id="colorPicker" class="form-control vehicle_color">
+
+
+
+                                        @foreach($colorArray as $color)
+
+
+
+                                            <option value="{{$color}}">{{$color}}</option>
+
+
+
+                                        @endforeach
+
+
+
+                                    </select>
+
+
+
+                                    <div class="form-text text-muted">{{trans('lang.vehicle_color_help')}}</div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.vehicle_number')}}<span
+
+                                        class="required-field"></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="text" class="form-control vehicle_number" name="vehicle_number">
+
+
+
+                                    <div class="form-text text-muted">{{trans('lang.vehicle_number_help')}}</div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+                            <div class="show_ac_non_ac_div d-none">
+
+                                <div class="form-group row width-50">
+
+                                    <label class="col-3 control-label ">{{trans('lang.ac_charges')}}<span
+
+                                    class="required-field"></span></label>
+
+                                    <div class="col-7">
+
+                                        <input type="number" class="form-control ac_charges" min="0">
+
+                                        <div class="form-text text-muted">
+
+
+
+                                        {{ trans('lang.driver_ac_help') }}
+
+
+
+                                        </div>
+
+                                    </div>
+
+                                </div>
+
+                                <div class="form-group row width-50">
+
+                                    <label class="col-3 control-label">{{trans('lang.nonac_charges')}}<span
+
+                                    class="required-field"></span></label>
+
+                                    <div class="col-7">
+
+                                        <input type="number" class="form-control nonac_charges" min="0">
+
+                                        <div class="form-text text-muted">
+
+
+
+                                        {{ trans('lang.driver_nonac_help') }}
+
+
+
+                                        </div>
+
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                            <div class="show_km_charges_div d-none">
+
+                                <div class="form-group row width-100">
+
+                                    <label class="col-3 control-label ">{{trans('lang.per')}} <span class="global_basic_label"></span> {{trans('lang.rate')}}<span
+
+                                    class="required-field"></span></label>
+
+                                    <div class="col-7">
+
+                                        <input type="number" class="form-control km_charges" min="0">
+
+                                        <div class="form-text text-muted">
+
+
+
+                                        {{ trans('lang.driver_km_help') }}
+
+
+
+                                        </div>
+
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+
+
+                        </fieldset>
+
+
+
+
+
+
+
+                        <fieldset>
+
+
+
+                            <legend>{{trans('lang.bank_details')}}</legend>
+
+
+
+
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.bank_name')}}<span></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="text" id='bank_name' class="form-control bank_name" required>
+
+
+
+                                    <div class="form-text text-muted">
+
+
+
+                                        {{ trans("lang.bank_name_help") }}
+
+
+
+                                    </div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.branch_name')}}<span></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="text" class="form-control branch_name" name="branch_name">
+
+
+
+                                    <div class="form-text text-muted">{{trans('lang.branch_name_help')}}</div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.holder_name')}}<span></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="text" class="form-control holder_name" name="holder_name">
+
+
+
+                                    <div class="form-text text-muted">{{trans('lang.holder_name_help')}}</div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.account_number')}}<span></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="text" class="form-control account_number">
+
+
+
+                                    <div class="form-text text-muted">{{trans('lang.account_number_help')}}</div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+                            <div class="form-group row width-50">
+
+
+
+                                <label class="col-3 control-label">{{trans('lang.other_info')}}<span></span></label>
+
+
+
+                                <div class="col-7">
+
+
+
+                                    <input type="text" class="form-control other_info" name="other_info">
+
+
+
+                                    <div class="form-text text-muted">{{trans('lang.other_info_help')}}</div>
+
+
+
+                                </div>
+
+
+
+                            </div>
+
+
+
+                        </fieldset>
+
+
+
+                    </div>
+
+
+
+                </div>
+
+
+
+                <div class="form-group col-12 text-center btm-btn">
+
+
+
+                    <button type="button" class="btn btn-primary edit-form-btn"><i class="fa fa-save"></i> {{
+
+
+
+    trans('lang.save')}}
+
+
+
+                    </button>
+
+
+
+                    <a href="{!! route('drivers') !!}" class="btn btn-default"><i class="fa fa-undo"></i>{{
+
+
+
+    trans('lang.cancel')}}</a>
+
+
+
+                </div>
+
+
+
+            </div>
+
+
+
+        </div>
+
+
+
+    </div>
+
+
+
+</div>
+
+
+
+@endsection
+
+
+
+
+
+
+
+@section('scripts')
+
+
+
+
+
+
+
+<script>
+
+
+
+
+
+
+
+
+
+
+
+    var photo="";
+
+
+
+    var fileName="";
+
+
+
+    var userImageFile="";
+
+
+
+    var service_list=[];
+
+
+
+    var vehicle_type=[];
+
+
+
+    var is_active_deactivate=false;
+
+
+
+    var id="{{$id}}";
+
+
+
+    var placeholderImage="{{ asset('/images/default_user.png') }}";
+
+    var setLanguageCode=getCookie('setLanguage');
+
+    var defaultLanguageCode=getCookie('defaultLanguage');
+
+
+
+    var service_ac_charges = null;
+
+    var service_nonac_charges = null;
+
+    var service_km_charges = null;
+
+    var data_is_acnonac = false;
+
+
+
+    var stringToColour=function(str) {
+
+
+
+        var hash=0;
+
+
+
+        for(var i=0;i<str.length;i++) {
+
+
+
+            hash=str.charCodeAt(i)+((hash<<5)-hash);
+
+
+
+        }
+
+
+
+        var colour='#';
+
+
+
+        for(var i=0;i<3;i++) {
+
+
+
+            var value=(hash>>(i*8))&0xFF;
+
+
+
+            colour+=('00'+value.toString(16)).substr(-2);
+
+
+
+        }
+
+
+
+        return colour;
+
+
+
+    };
+
+
+
+
+
+
+
+    async function storeImageData() {
+
+
+
+        var newPhoto='';
+
+
+
+        try {
+
+
+
+            if(userImageFile!=""&&photo!=userImageFile) {
+
+
+
+                var userOldImageUrlRef=await storage.refFromURL(userImageFile);
+
+
+
+                imageBucket=userOldImageUrlRef.bucket;
+
+
+
+                var envBucket="<?php echo env('FIREBASE_STORAGE_BUCKET'); ?>";
+
+
+
+                if(imageBucket==envBucket) {
+
+
+
+
+
+
+
+                    await userOldImageUrlRef.delete().then(() => {
+
+
+
+                        console.log("Old file deleted!")
+
+
+
+                    }).catch((error) => {
+
+
+
+                        console.log("ERR File delete ===",error);
+
+
+
+                    });
+
+
+
+                } else {
+
+
+
+                    console.log('Bucket not matched');
+
+
+
+                }
+
+
+
+
+
+
+
+            }
+
+
+
+            if(photo!=userImageFile) {
+
+
+
+                photo=photo.replace(/^data:image\/[a-z]+;base64,/,"")
+
+
+
+                var uploadTask=await storageRef.child(fileName).putString(photo,'base64',{contentType: 'image/jpg'});
+
+
+
+                var downloadURL=await uploadTask.ref.getDownloadURL();
+
+
+
+                newPhoto=downloadURL;
+
+
+
+                photo=downloadURL;
+
+
+
+            } else {
+
+
+
+                newPhoto=photo;
+
+
+
+            }
+
+
+
+        } catch(error) {
+
+
+
+            console.log("ERR ===",error);
+
+
+
+        }
+
+
+
+        return newPhoto;
+
+
+
+    }
+
+    $('#user_service').on('change',function(){
+
+        data_is_acnonac = $('#user_service option:selected').attr('data-is-acnonac');
+
+        service_ac_charges = $("#user_service option:selected").attr("data-ac-charge");
+
+        service_nonac_charges = $("#user_service option:selected").attr("data-non-ac-charge");
+
+        service_km_charges = $("#user_service option:selected").attr("data-km-charge");
+
+
+        if(data_is_acnonac && data_is_acnonac == "true"){
+            
+            $(".show_ac_non_ac_div").removeClass('d-none');
+            $(".show_km_charges_div").addClass('d-none');
+
+
+        }else{
+           
+            $(".show_ac_non_ac_div").addClass('d-none');
+            $(".show_km_charges_div").removeClass('d-none');
+
+
+        }
+
+    });
+
+    $(document).ready(async function() {
+
+
+
+        $('.driver_menu').addClass('active');
+
+
+
+        jQuery("#country_selector").select2({
+
+
+
+            placeholder: "Select Country",
+
+
+
+            allowClear: true
+
+
+
+        });
+
+
+
+        jQuery("#overlay").show();
+
+
+
+        // Load services from MySQL API
+        console.log('🔄 [MYSQL] Loading services from API');
+        await fetch('/api/services?is_enabled=1', {
+            credentials: 'same-origin',
+            headers: {'Accept': 'application/json', 'X-CSRF-TOKEN': '{{csrf_token()}}'}
+        })
+        .then(r => r.json())
+        .then(result => {
+            if (result.success && result.data) {
+                result.data.forEach((data) => {
+                    service_list.push(data);
+                    var title='';
+                    if(Array.isArray(data.title)) {
+                        var foundItem=data.title.find(item => item.type===setLanguageCode);
+                        if(foundItem&&foundItem.title!='') {
+                            title=foundItem.title;
+                        } else {
+                            var foundItem=data.title.find(item => item.type===defaultLanguageCode);
+                            if(foundItem&&foundItem.title!='') {
+                                title=foundItem.title;
+                            } else {
+                                var foundItem=data.title.find(item => item.type==='en');
+                                title=foundItem.title;
+                            }
+                        }
+                    }
+                    $('#user_service').append($("<option></option>")
+                        .attr("value",data.id)
+                        .attr("data-title",JSON.stringify(data.title))
+                        .attr("data-is-acnonac",data.is_ac_nonac)
+                        .attr("data-ac-charge",(data.ac_charge ? data.ac_charge : ''))
+                        .attr("data-non-ac-charge",(data.non_ac_charge ? data.non_ac_charge : ''))
+                        .attr('data-km-charge',data.km_charge)
+                        .text(title));
+                });
+            }
+        })
+        .catch(error => console.error('Error loading services:', error));
+
+
+
+        database.collection('vehicle_type').where('enable','==',true).get().then(async function(snapshots) {
+
+
+
+            snapshots.docs.forEach((listval) => {
+
+
+
+                var data=listval.data();
+
+
+
+                vehicle_type.push(data);
+
+                var name='';
+
+                if(Array.isArray(data.name)) {
+
+                    var foundItem=data.name.find(item => item.type===setLanguageCode);
+
+                    if(foundItem&&foundItem.name!='') {
+
+                        name=foundItem.name;
+
+                    } else {
+
+                        var foundItem=data.name.find(item => item.type===defaultLanguageCode);
+
+                        if(foundItem&&foundItem.name!='') {
+
+                            name=foundItem.name;
+
+                        } else {
+
+                            var foundItem=data.name.find(item => item.type==='en');
+
+                            name=foundItem.name;
+
+
+
+                        }
+
+                    }
+
+
+
+                }
+
+                $('#vehicle_type').append($("<option></option>")
+
+
+
+                    .attr("value",data.id)
+
+
+
+                    .attr("data-name",JSON.stringify(data.name))
+
+
+
+                    .text(name));
+
+
+
+            })
+
+
+
+
+
+
+
+            $('.driver_sub_menu li').each(function() {
+
+
+
+
+
+
+
+                var url=$(this).find('a').attr('href');
+
+
+
+
+
+
+
+                if(url==document.referrer) {
+
+
+
+                    $(this).find('a').addClass('active');
+
+
+
+                    $('.driver_menu').addClass('active').attr('aria-expanded',true);
+
+
+
+
+
+
+
+                }
+
+
+
+                $('.driver_sub_menu').addClass('in').attr('aria-expanded',true);
+
+
+
+
+
+
+
+            });
+
+
+
+        });
+
+
+
+
+
+
+
+        database.collection('zone').where('publish','==',true).get().then(async function(snapshots) {
+
+
+
+            snapshots.docs.forEach((listval) => {
+
+
+
+                var data=listval.data();
+
+                var name='';
+
+                if(Array.isArray(data.name)) {
+
+                    var foundItem=data.name.find(item => item.type===setLanguageCode);
+
+                    if(foundItem&&foundItem.name!='') {
+
+                        name=foundItem.name;
+
+                    } else {
+
+                        var foundItem=data.name.find(item => item.type===defaultLanguageCode);
+
+                        if(foundItem&&foundItem.name!='') {
+
+                            name=foundItem.name;
+
+                        } else {
+
+                            var foundItem=data.name.find(item => item.type==='en');
+
+                            name=foundItem.name;
+
+
+
+                        }
+
+                    }
+
+
+
+                }
+
+
+
+                $('#zone').append($("<option></option>")
+
+
+
+                    .attr("value",data.id)
+
+                    .attr("data-name",data.name)
+
+                    .text(name));
+
+
+
+            })
+
+
+
+        });
+
+
+
+
+
+
+
+        bankRef.get().then(async function(snapshots) {
+
+
+
+
+
+
+
+            if(snapshots.docs.length>0) {
+
+
+
+                var bankData=snapshots.docs[0].data();
+
+
+
+                $('.bank_name').val(bankData.bankName);
+
+
+
+                $('.branch_name').val(bankData.branchName);
+
+
+
+                $('.holder_name').val(bankData.holderName);
+
+
+
+                $('.account_number').val(bankData.accountNumber);
+
+
+
+                $('.other_info').val(bankData.otherInformation);
+
+
+
+            }
+
+
+
+        })
+
+
+
+        ref.get().then(async function(snapshots) {
+
+
+
+            var driverUser=snapshots.docs[0].data();
+
+
+
+            $(".user_name").val(driverUser.fullName);
+
+
+
+            $(".user_email").val(shortEmail(driverUser.email));
+
+
+
+            var countryCode=driverUser.countryCode.includes('+')? driverUser.countryCode.slice(1):driverUser.countryCode;
+
+
+
+            $("#country_selector").val(countryCode).trigger('change');
+
+
+
+            $(".user_phone").val(EditPhoneNumber(driverUser.phoneNumber));
+
+
+
+            $("#user_service option[value='"+driverUser.serviceId+"']").attr("selected","selected").trigger('change');
+
+            $(".user_latitude").val(driverUser.location&&driverUser.location.latitude? driverUser.location.latitude:'');
+
+
+            $(".user_longitude").val(driverUser.location&&driverUser.location.longitude? driverUser.location.longitude:'');
+
+
+            if(driverUser.hasOwnProperty('zoneIds')&&driverUser.zoneIds!=null&&driverUser.zoneIds!=''&&driverUser.zoneIds.length>0) {
+
+
+
+                $("#zone").val(driverUser.zoneIds);
+
+
+
+            }
+
+
+
+
+
+
+
+            if(driverUser.documentVerification) {
+
+
+
+                $("#is_active").prop("checked",true);
+
+
+
+            }
+
+
+
+            if(driverUser.vehicleInformation) {
+
+
+
+                $(".vehicle_seats").val(driverUser.vehicleInformation.seats? driverUser.vehicleInformation.seats:'');
+
+
+
+                if(driverUser.vehicleInformation.vehicleTypeId) {
+
+
+
+                    $("#vehicle_type option[value='"+driverUser.vehicleInformation.vehicleTypeId+"']").attr("selected","selected");
+
+
+
+                }
+
+
+
+                if(driverUser.vehicleInformation.vehicleColor) {
+
+
+
+                    $(".vehicle_color option[value='"+driverUser.vehicleInformation.vehicleColor+"']").attr("selected","selected");
+
+
+
+                }
+
+
+
+                $(".vehicle_number").val(driverUser.vehicleInformation.vehicleNumber? driverUser.vehicleInformation.vehicleNumber:'');
+
+
+
+                if(data_is_acnonac && data_is_acnonac =="true"){
+
+                    if(driverUser.vehicleInformation.acPerKmRate){
+
+                        $(".ac_charges").val(driverUser.vehicleInformation.acPerKmRate);
+
+                    }
+
+                
+                    if(driverUser.vehicleInformation.nonAcPerKmRate){
+
+                        $(".nonac_charges").val(driverUser.vehicleInformation.nonAcPerKmRate);
+
+                    }
+
+                }else{
+                   
+                    $(".km_charges").val(driverUser.vehicleInformation.perKmRate);
+
+                }
+
+            }
+
+             if(driverUser.hasOwnProperty('subscriptionExpiryDate') && driverUser.subscriptionExpiryDate!=null) {
+
+                const expiresAt=new Date(driverUser.subscriptionExpiryDate.toDate());
+
+                const [year,month,day]=expiresAt.toISOString().slice(0,10).split("-");
+
+                const formattedDate=`${year}-${month}-${day}`;
+
+                $('#change_expiry_date').val(formattedDate);
+
+            }
+
+            if(driverUser.hasOwnProperty('subscriptionPlanId') && driverUser.subscriptionPlanId!=null) {
+
+                $('#subscriptionPlanId').val(driverUser.subscriptionPlanId);
+
+            }
+
+
+
+            if(driverUser.profilePic!=''&&driverUser.profilePic!=null) {
+
+
+
+                $(".user_image").append('<span class="image-item"><span class="remove-btn"><i class="fa fa-remove"></i></span><img class="rounded" style="width:50px" src="'+driverUser.profilePic+'" alt="image"></span>');
+
+
+
+                photo=driverUser.profilePic;
+
+
+
+                userImageFile=driverUser.profilePic;
+
+
+
+            } else {
+
+
+
+                photo="";
+
+
+
+                $(".user_image").append('<span class="image-item"><span class="remove-btn"><i class="fa fa-remove"></i></span><img class="rounded" style="width:50px" src="'+placeholderImage+'" alt="image"></span>');
+
+
+
+            }
+
+
+
+            jQuery("#overlay").hide();
+
+
+
+        })
+
+
+
+
+
+
+
+        $(".edit-form-btn").click(async function() {
+            
+            var  type=$('#distanceType').val();
+
+            var userName=$(".user_name").val();
+
+
+
+            var email=$(".user_email").val();
+
+
+
+            var countryCode=$("#country_selector :selected").val();
+
+
+
+            var userPhone=$(".user_phone").val();
+
+
+
+            var userService=$("#user_service :selected").val();
+
+
+
+            var userLatitude=parseFloat($(".user_latitude").val());
+
+
+
+            var userLongitude=parseFloat($(".user_longitude").val());
+
+
+
+            var active=$(".is_active").is(":checked");
+
+
+
+            var bankName=$('.bank_name').val();
+
+
+
+            var branchName=$('.branch_name').val();
+
+
+
+            var holderName=$('.holder_name').val();
+
+
+
+            var accountNumber=$('.account_number').val();
+
+
+
+            var otherInfo=$('.other_info').val();
+
+
+
+            var zoneIds=$('#zone option:selected').toArray().map(item => item.value);
+
+
+
+            var ac_charges = null;
+
+            var nonac_charges = null;
+
+            var km_charges = null;
+
+        
+            if(data_is_acnonac && data_is_acnonac == "true"){
+
+                ac_charges = $('.ac_charges').val();
+
+                nonac_charges = $('.nonac_charges').val();
+
+            }else{
+                km_charges = $(".km_charges").val();
+
+            }
+
+           
+
+            is_active_deactivate=false;
+
+
+
+            if($("#is_active").is(':checked')) {
+
+
+
+                is_active_deactivate=true;
+
+
+
+            }
+
+
+
+            var vehicleSeats=$(".vehicle_seats").val();
+
+
+
+            var vehicleType=$("#vehicle_type :selected").val();
+
+
+
+            var vehicleTypeName=JSON.parse($("#vehicle_type :selected").attr('data-name'));
+
+
+
+            var vehicleColor=$(".vehicle_color :selected").val();
+
+
+
+            var vehicleNumber=$(".vehicle_number").val();
+
+            var subscriptionPlanId=$('#subscriptionPlanId').val();
+
+            var change_expiry_date=$('#change_expiry_date').val();
+
+             if(change_expiry_date!=''&&change_expiry_date!=null) {
+
+                var subscriptionPlanExpiryDate=firebase.firestore.Timestamp.fromDate(new Date(
+
+                    change_expiry_date));
+
+            } else {
+
+                var subscriptionPlanExpiryDate=null;           
+
+            }
+
+        
+            if(userName=='') {
+
+
+
+                $(".error_top").show();
+
+
+
+                $(".error_top").html("");
+
+
+
+                $(".error_top").append("<p>{{trans('lang.user_name_help')}}</p>");
+
+
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(email=='') {
+
+
+
+                $(".error_top").show();
+
+
+
+                $(".error_top").html("");
+
+
+
+                $(".error_top").append("<p>{{trans('lang.user_email_help')}}</p>");
+
+
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(countryCode=='') {
+
+
+
+                $(".error_top").show();
+
+
+
+                $(".error_top").html("");
+
+
+
+                $(".error_top").append("<p>{{trans('lang.user_country_code_help')}}</p>");
+
+
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(userPhone=='') {
+
+
+
+                $(".error_top").show();
+
+
+
+                $(".error_top").html("");
+
+
+
+                $(".error_top").append("<p>{{trans('lang.user_phone_help')}}</p>");
+
+
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(userService=='') {
+
+
+
+                $(".error_top").show();
+
+
+
+                $(".error_top").html("");
+
+
+
+                $(".error_top").append("<p>{{trans('lang.user_service_help')}}</p>");
+
+
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(zoneIds.length==0) {
+
+
+
+                $(".error_top").show();
+
+
+
+                $(".error_top").html("");
+
+
+
+                $(".error_top").append("<p>{{trans('lang.select_zone_help')}}</p>");
+
+
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(isNaN(userLatitude)||userLatitude=='') {
+
+
+
+                $(".error_top").show();
+
+
+
+                $(".error_top").html("");
+
+
+
+                $(".error_top").append("<p>{{trans('lang.user_latitude_help')}}</p>");
+
+
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(isNaN(userLongitude)||userLongitude=='') {
+
+
+
+                $(".error_top").show();
+
+
+
+                $(".error_top").html("");
+
+
+
+                $(".error_top").append("<p>{{trans('lang.user_longitude_help')}}</p>");
+
+
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(vehicleSeats=='') {
+
+
+
+                $(".error_top").show();
+
+
+
+                $(".error_top").html("");
+
+
+
+                $(".error_top").append("<p>{{trans('lang.vehicle_seats_help')}}</p>");
+
+
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(vehicleType=='') {
+
+
+
+                $(".error_top").show();
+
+
+
+                $(".error_top").html("");
+
+
+
+                $(".error_top").append("<p>{{trans('lang.vehicle_type_help')}}</p>");
+
+
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(vehicleColor=='') {
+
+
+
+                $(".error_top").show();
+
+
+
+                $(".error_top").html("");
+
+
+
+                $(".error_top").append("<p>{{trans('lang.vehicle_color_help')}}</p>");
+
+
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(vehicleNumber=='') {
+
+
+
+                $(".error_top").show();
+
+
+
+                $(".error_top").html("");
+
+
+
+                $(".error_top").append("<p>{{trans('lang.vehicle_number_help')}}</p>");
+
+
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(!data_is_acnonac && (km_charges == "" || km_charges <= 0)){
+
+                $(".error_top").show();
+
+                $(".error_top").html("");
+
+                $(".error_top").append("<p>{{ trans('lang.please_enter_valid') }}  {{ trans('lang.per') }} "+type+"  {{ trans('lang.rate') }}</p>");
+
+                window.scrollTo(0,0);
+
+
+            }else if(!data_is_acnonac && service_km_charges != null && service_km_charges != "" && parseFloat(km_charges) > parseFloat(service_km_charges)){
+
+                $(".error_top").show();
+
+                $(".error_top").html("");
+
+                $(".error_top").append("<p>"+type +" {{ trans('lang.please_enter_valid_km_charges') }} "+service_km_charges+"</p>");
+
+                window.scrollTo(0,0);
+
+            }else if(data_is_acnonac && data_is_acnonac == "true" && (ac_charges==''||ac_charges<=0)) {
+
+                $(".error_top").show();
+
+                $(".error_top").html("");
+
+                $(".error_top").append("<p>{{ trans('lang.please_enter_valid') }}  {{ trans('lang.ac_charges') }}</p>");
+
+                window.scrollTo(0,0);
+
+
+
+            } else if(data_is_acnonac && data_is_acnonac == "true" && service_ac_charges != null && service_ac_charges != "" && parseFloat(ac_charges) > parseFloat(service_ac_charges)){
+
+                $(".error_top").show();
+
+                $(".error_top").html("");
+
+                $(".error_top").append("<p>{{ trans('lang.please_enter_valid_ac_charges') }} "+service_ac_charges+"</p>");
+
+                window.scrollTo(0,0);
+
+            }else if(data_is_acnonac && data_is_acnonac == "true" && (nonac_charges==''||nonac_charges<=0)) {
+
+                $(".error_top").show();
+
+                $(".error_top").html("");
+
+                $(".error_top").append("<p>{{ trans('lang.please_enter_valid') }} {{ trans('lang.nonac_charges') }}</p>");
+
+                window.scrollTo(0,0);
+
+
+
+            }else if(data_is_acnonac && data_is_acnonac == "true" && service_nonac_charges != null && service_nonac_charges != "" && parseFloat(nonac_charges) > parseFloat(service_nonac_charges)){
+
+                $(".error_top").show();
+
+                $(".error_top").html("");
+
+                $(".error_top").append("<p>{{ trans('lang.please_enter_valid_nonac_charges') }}"+service_nonac_charges+"</p>");
+
+                window.scrollTo(0,0);
+
+            }else {
+
+
+
+                jQuery("#overlay").show();
+
+
+
+                storeImageData().then(IMG => {
+
+                    if(subscriptionPlanId!='' && subscriptionPlanId!=null){
+
+                        updateData={
+
+                            'documentVerification': is_active_deactivate,
+
+
+
+                            'location.longitude': userLongitude,
+
+
+
+                            'location.latitude': userLatitude,
+
+
+
+                            'profilePic': IMG,
+
+
+
+                            'email': email,
+
+
+
+                            'serviceId': userService,
+
+
+
+                            'countryCode': '+'+countryCode,
+
+
+
+                            'fullName': userName,
+
+
+
+                            'vehicleInformation.vehicleTypeId': vehicleType,
+
+
+
+                            'vehicleInformation.vehicleColor': vehicleColor,
+
+
+
+                            'vehicleInformation.vehicleNumber': vehicleNumber,
+
+
+
+                            'vehicleInformation.vehicleType': vehicleTypeName,
+
+
+
+                            'vehicleInformation.seats': vehicleSeats,                           
+
+                            'vehicleInformation.acPerKmRate': ac_charges,                        
+
+                            'vehicleInformation.nonAcPerKmRate': nonac_charges,
+
+                            'vehicleInformation.perKmRate': km_charges,
+
+                            'phoneNumber': userPhone,
+
+                            'zoneIds': zoneIds,
+
+                            'subscriptionExpiryDate': subscriptionPlanExpiryDate
+
+                        }
+
+                    } else {
+
+                        updateData={
+
+                            'documentVerification': is_active_deactivate,
+
+
+
+                            'location.longitude': userLongitude,
+
+
+
+                            'location.latitude': userLatitude,
+
+
+
+                            'profilePic': IMG,
+
+
+
+                            'email': email,
+
+
+
+                            'serviceId': userService,
+
+
+
+                            'countryCode': '+'+countryCode,
+
+
+
+                            'fullName': userName,
+
+
+
+                            'vehicleInformation.vehicleTypeId': vehicleType,
+
+
+
+                            'vehicleInformation.vehicleColor': vehicleColor,
+
+
+
+                            'vehicleInformation.vehicleNumber': vehicleNumber,
+
+
+
+                            'vehicleInformation.vehicleType': vehicleTypeName,
+
+
+
+                            'vehicleInformation.seats': vehicleSeats,
+
+
+
+                            'phoneNumber': userPhone,
+
+
+
+                            'zoneIds': zoneIds
+
+
+
+                        }
+
+                    }
+
+
+
+                    database.collection('driver_users').doc(id).update(updateData).then(function(result) {
+
+
+
+                        bankRef.get().then(async function(snapshots) {
+
+
+
+                            if(snapshots.docs.length>0) {
+
+
+
+                                database.collection('bank_details').doc(id).update({
+
+
+
+                                    'bankName': bankName,
+
+
+
+                                    'branchName': branchName,
+
+
+
+                                    'holderName': holderName,
+
+
+
+                                    'accountNumber': accountNumber,
+
+
+
+                                    'holderName': holderName,
+
+
+
+                                    'otherInformation': otherInfo
+
+
+
+                                }).then(function(result) {
+
+
+
+                                    jQuery("#overlay").hide();
+
+
+
+                                    window.location.href='{{ route("drivers") }}';
+
+
+
+                                })
+
+
+
+                            } else {
+
+
+
+                                database.collection('bank_details').doc(id).set({
+
+
+
+                                    'bankName': bankName,
+
+
+
+                                    'branchName': branchName,
+
+
+
+                                    'holderName': holderName,
+
+
+
+                                    'accountNumber': accountNumber,
+
+
+
+                                    'holderName': holderName,
+
+
+
+                                    'otherInformation': otherInfo,
+
+
+
+                                    'userId': id
+
+
+
+                                }).then(function(result) {
+
+
+
+                                    jQuery("#overlay").hide();
+
+
+
+                                    window.location.href='{{ route("drivers") }}';
+
+
+
+                                })
+
+
+
+                            }
+
+
+
+                        })
+
+
+
+
+
+
+
+                    }).catch(err => {
+
+
+
+                        jQuery("#overlay").hide();
+
+
+
+                        $(".error_top").show();
+
+
+
+                        $(".error_top").html("");
+
+
+
+                        $(".error_top").append("<p>"+err+"</p>");
+
+
+
+                        window.scrollTo(0,0);
+
+
+
+                    });
+
+
+
+                }).catch(err => {
+
+
+
+                    jQuery("#overlay").hide();
+
+
+
+                    $(".error_top").show();
+
+
+
+                    $(".error_top").html("");
+
+
+
+                    $(".error_top").append("<p>"+err+"</p>");
+
+
+
+                    window.scrollTo(0,0);
+
+
+
+                });
+
+
+
+            }
+
+
+
+        })
+
+
+
+    });
+
+
+
+
+
+
+
+    function handleFileSelect(evt) {
+
+
+
+        var f=evt.target.files[0];
+
+
+
+        var reader=new FileReader();
+
+
+
+        reader.onload=(function(theFile) {
+
+
+
+            return function(e) {
+
+
+
+                var filePayload=e.target.result;
+
+
+
+                var val=f.name;
+
+
+
+                var ext=val.split('.')[1];
+
+
+
+                var docName=val.split('fakepath')[1];
+
+
+
+                var filename=(f.name).replace(/C:\\fakepath\\/i,'')
+
+
+
+                var timestamp=Number(new Date());
+
+
+
+                var filename=filename.split('.')[0]+"_"+timestamp+'.'+ext;
+
+
+
+                photo=filePayload;
+
+
+
+                fileName=filename;
+
+
+
+                $(".user_image").empty();
+
+
+
+                $(".user_image").append('<span class="image-item"><span class="remove-btn"><i class="fa fa-remove"></i></span><img class="rounded" style="width:50px" src="'+filePayload+'" alt="image"></span>');
+
+
+
+            };
+
+
+
+        })(f);
+
+
+
+        reader.readAsDataURL(f);
+
+
+
+    }
+
+
+
+
+
+
+
+    $(document).on('click','.remove-btn',function() {
+
+
+
+        $(".user_image").empty();
+
+
+
+        photo='';
+
+
+
+    });
+
+
+
+
+
+
+
+</script>
+
+
+
+@endsection

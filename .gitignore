@@ -1,0 +1,67 @@
+# Exclude root level unwanted files
+*.md
+*.sh
+*.txt
+*.log
+*.sql
+*.tar.gz
+*.zip
+*.json
+*.py
+*.php
+*.plan
+.DS_Store
+
+# But allow README.md in root
+!README.md
+
+# Exclude sensitive files
+**/.env*
+**/credentials.json
+**/*credentials*.json
+**/*.pem
+**/*.key
+**/serviceAccountKey.json
+**/*firebase*.json
+local-backend/.env*
+local-backend/.env.bak
+local-backend/.env.backup*
+local-backend/.env.production*
+
+# Exclude specific folders
+testing/
+multihospital/
+marketing-website/
+
+# Exclude files in local-backend
+local-backend/**/*.md
+local-backend/**/*.sh
+local-backend/**/*.txt
+local-backend/**/*.log
+local-backend/**/*.sql
+local-backend/**/*.tar.gz
+local-backend/**/*.zip
+local-backend/**/*.plan
+local-backend/vendor/
+local-backend/node_modules/
+local-backend/storage/logs/
+local-backend/storage/framework/cache/
+local-backend/storage/framework/sessions/
+local-backend/storage/framework/views/
+local-backend/bootstrap/cache/
+local-backend/.env
+local-backend/.env.example
+local-backend/cookies.txt
+
+# Exclude build artifacts
+**/build/
+**/.gradle/
+**/*.apk
+**/*.so
+**/.DS_Store
+
+# Exclude IDE files
+**/.idea/
+**/.vscode/
+**/*.swp
+**/*.swo

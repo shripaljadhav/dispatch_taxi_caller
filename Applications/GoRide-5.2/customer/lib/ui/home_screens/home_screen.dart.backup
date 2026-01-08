@@ -1,0 +1,2863 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:customer/constant/constant.dart';
+import 'package:customer/constant/send_notification.dart';
+import 'package:customer/constant/show_toast_dialog.dart';
+import 'package:customer/controller/home_controller.dart';
+import 'package:customer/model/airport_model.dart';
+import 'package:customer/model/banner_model.dart';
+import 'package:customer/model/contact_model.dart';
+import 'package:customer/model/order/location_lat_lng.dart';
+import 'package:customer/model/order/positions.dart';
+import 'package:customer/model/order_model.dart';
+import 'package:customer/model/service_model.dart';
+import 'package:customer/services/helper.dart';
+import 'package:customer/themes/app_colors.dart';
+import 'package:customer/themes/button_them.dart';
+import 'package:customer/themes/responsive.dart';
+import 'package:customer/themes/text_field_them.dart';
+import 'package:customer/controller/scheduled_rides_controller.dart';
+import 'package:customer/model/favorite_location_model.dart';
+import 'package:customer/model/scheduled_ride_model.dart';
+import 'package:customer/ui/saved_addresses/saved_addresses_screen.dart';
+import 'package:customer/ui/scheduled_rides/scheduled_rides_screen.dart';
+import 'package:customer/utils/DarkThemeProvider.dart';
+import 'package:customer/utils/fire_store_utils.dart';
+import 'package:customer/widget/geoflutterfire/src/geoflutterfire.dart';
+import 'package:customer/widget/geoflutterfire/src/models/point.dart';
+import 'package:customer/widget/place_picker_osm.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_dash/flutter_dash.dart';
+import 'package:flutter_google_maps_webservices/places.dart';
+import 'package:flutter_native_contact_picker/flutter_native_contact_picker.dart';
+import 'package:flutter_native_contact_picker/model/contact.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:get/get.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:google_maps_place_picker_mb/google_maps_place_picker.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final themeChange = Provider.of<DarkThemeProvider>(context);
+    return SafeArea(
+      child: GetX<HomeController>(
+          init: HomeController(),
+          builder: (controller) {
+            return Scaffold(
+              backgroundColor: AppColors.primary,
+              body: controller.isLoading.value
+                ? Constant.loader()
+                : Column(
+                    children: [
+                      // Top Header - Redesigned to match image
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        child: Column(
+                          children: [
+                            Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                                // Profile Picture and Greeting
+                                Row(
+                                  children: [
+                                    Obx(
+                                      () => ClipOval(
+                                        child: CachedNetworkImage(
+                                          imageUrl: controller.userModel.value.profilePic?.toString() ?? Constant.userPlaceHolder,
+                                          width: 50,
+                                          height: 50,
+                                          fit: BoxFit.cover,
+                                          placeholder: (context, url) => Container(
+                                            width: 50,
+                                            height: 50,
+                                            color: Colors.white.withOpacity(0.3),
+                                            child: const Icon(Icons.person, color: Colors.white),
+                                          ),
+                                          errorWidget: (context, url, error) => Container(
+                                            width: 50,
+                                            height: 50,
+                                            color: Colors.white.withOpacity(0.3),
+                                            child: const Icon(Icons.person, color: Colors.white),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                        Obx(
+                                          () => Text(
+                                            "Hello, ${controller.userModel.value.fullName?.split(' ').first ?? 'User'} 👋",
+                                    style: GoogleFonts.poppins(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                              fontSize: 18,
+                                            ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                        Text(
+                                          "Your current location".tr,
+                                            style: GoogleFonts.poppins(
+                                              color: Colors.white70,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                                // Notification Bell
+                                Stack(
+                                  children: [
+                                    IconButton(
+                                      icon: const Icon(Icons.notifications_outlined, color: Colors.white, size: 28),
+                                      onPressed: () {
+                                        controller.dashboardController.selectedDrawerIndex(6);
+                                      },
+                                    ),
+                                    Positioned(
+                                      right: 8,
+                                      top: 8,
+                                      child: Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: const BoxDecoration(
+                                          color: Colors.red,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            const SizedBox(height: 12),
+                            // Current Location with Dropdown
+                            InkWell(
+                              onTap: () {
+                                // Allow user to change current location
+                                if (Constant.selectedMapType == 'osm') {
+                                  Get.to(() => const LocationPicker())?.then((value) async {
+                                    if (value != null) {
+                                      controller.sourceLocationController.value.text = value.displayName!;
+                                      controller.sourceLocationLAtLng.value = LocationLatLng(latitude: value.lat, longitude: value.lon);
+                                      controller.currentLocation.value = value.displayName!;
+                                      await controller.calculateDurationAndDistance();
+                                      controller.calculateAmount();
+                                    }
+                                  });
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.15),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: Colors.white.withOpacity(0.3)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.location_on, color: Colors.white, size: 20),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Obx(
+                                        () => Text(
+                                          controller.currentLocation.value.isEmpty 
+                                              ? "Getting your location...".tr 
+                                              : controller.currentLocation.value,
+                                      style: GoogleFonts.poppins(
+                                        color: Colors.white,
+                                        fontSize: 14,
+                                            fontWeight: FontWeight.w500,
+                                      ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                    ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Icon(Icons.arrow_drop_down, color: Colors.white, size: 24),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: Container(
+                          decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.background, borderRadius: const BorderRadius.only(topLeft: Radius.circular(25), topRight: Radius.circular(25))),
+                          child: Stack(
+                            children: [
+                              SingleChildScrollView(
+                                  child: Padding(
+                                  padding: const EdgeInsets.only(top: 20, bottom: 100),
+                                  child: Container(
+                                    margin: const EdgeInsets.symmetric(horizontal: 16),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(20),
+                                        boxShadow: [
+                                          BoxShadow(
+                                          color: Colors.black.withOpacity(0.1),
+                                          blurRadius: 10,
+                                          offset: const Offset(0, 4),
+                                          ),
+                                        ],
+                                      ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(20),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          // "Where to?" Section
+                                          Row(
+                                            children: [
+                                              Container(
+                                                width: 48,
+                                                height: 48,
+                                                decoration: BoxDecoration(
+                                                  color: Colors.grey[200],
+                                                  borderRadius: BorderRadius.circular(8),
+                                                ),
+                                                child: Icon(Icons.search, color: Colors.grey[700], size: 24),
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      "Where to?".tr,
+                                                      style: GoogleFonts.poppins(
+                                                        fontWeight: FontWeight.w700,
+                                                        fontSize: 24,
+                                                        color: Colors.black87,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 2),
+                                                    Text(
+                                                      "Book a ride".tr,
+                                                      style: GoogleFonts.poppins(
+                                                        fontSize: 12,
+                                                        color: Colors.grey[600],
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 20),
+                                          // Destination Input Field
+                                          InkWell(
+                                            onTap: () async {
+                                              if (Constant.selectedMapType == 'osm') {
+                                                Get.to(() => const LocationPicker())?.then((value) async {
+                                                  if (value != null) {
+                                                    controller.destinationLocationController.value.text = value.displayName!;
+                                                    controller.destinationLocationLAtLng.value = LocationLatLng(latitude: value.lat, longitude: value.lon);
+                                                    await controller.saveRecentDestination(value.displayName!, value.lat, value.lon);
+                                                    await controller.calculateDurationAndDistance();
+                                                    controller.calculateAmount();
+                                                  }
+                                                });
+                                              } else {
+                                                await Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (context) => PlacePicker(
+                                                      apiKey: Constant.mapAPIKey,
+                                                      onPlacePicked: (result) async {
+                                                        Get.back();
+                                                        controller.destinationLocationController.value.text = result.formattedAddress.toString();
+                                                        controller.destinationLocationLAtLng.value = LocationLatLng(
+                                                          latitude: result.geometry!.location.lat,
+                                                          longitude: result.geometry!.location.lng,
+                                                        );
+                                                        await controller.saveRecentDestination(
+                                                          result.formattedAddress.toString(),
+                                                          result.geometry!.location.lat,
+                                                          result.geometry!.location.lng,
+                                                        );
+                                                        await controller.calculateDurationAndDistance();
+                                                        controller.calculateAmount();
+                                                      },
+                                                      region: Constant.regionCode != "all" && Constant.regionCode.isNotEmpty ? Constant.regionCode : null,
+                                                      initialPosition: const LatLng(-33.8567844, 151.213108),
+                                                      useCurrentLocation: true,
+                                                      autocompleteComponents: Constant.regionCode != "all" && Constant.regionCode.isNotEmpty
+                                                          ? [Component(Component.country, Constant.regionCode)]
+                                                          : [],
+                                                      selectInitialPosition: true,
+                                                      usePlaceDetailSearch: true,
+                                                      zoomGesturesEnabled: true,
+                                                      zoomControlsEnabled: true,
+                                                      resizeToAvoidBottomInset: false,
+                                                    ),
+                                                  ),
+                                                );
+                                              }
+                                            },
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                                              decoration: BoxDecoration(
+                                                color: Colors.grey[100],
+                                                borderRadius: BorderRadius.circular(12),
+                                                border: Border.all(color: Colors.grey[300]!),
+                                              ),
+                                              child: Row(
+                                                children: [
+                                                  Icon(Icons.search, color: Colors.grey[600], size: 20),
+                                                  const SizedBox(width: 12),
+                                                  Expanded(
+                                                    child: Obx(
+                                                      () => Text(
+                                                      controller.destinationLocationController.value.text.isEmpty
+                                                          ? 'Enter destination'.tr
+                                                          : controller.destinationLocationController.value.text,
+                                                      style: GoogleFonts.poppins(
+                                                          fontSize: 14,
+                                                          color: controller.destinationLocationController.value.text.isEmpty
+                                                              ? Colors.grey[600]
+                                                              : Colors.black87,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 20),
+                                          // Recent Destinations Section
+                                          if (controller.recentDestinations.isNotEmpty) ...[
+                                            Text(
+                                              'Recent Destinations'.tr,
+                                              style: GoogleFonts.poppins(
+                                                fontWeight: FontWeight.w600,
+                                                        fontSize: 16,
+                                                color: Colors.black87,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Obx(
+                                              () => ListView.builder(
+                                                shrinkWrap: true,
+                                                physics: const NeverScrollableScrollPhysics(),
+                                                itemCount: controller.recentDestinations.length > 2 ? 2 : controller.recentDestinations.length,
+                                                itemBuilder: (context, index) {
+                                                  final destination = controller.recentDestinations[index];
+                                                  return InkWell(
+                                                    onTap: () {
+                                                      controller.destinationLocationController.value.text = destination['address'] ?? '';
+                                                      controller.destinationLocationLAtLng.value = LocationLatLng(
+                                                        latitude: (destination['latitude'] as num?)?.toDouble() ?? 0.0,
+                                                        longitude: (destination['longitude'] as num?)?.toDouble() ?? 0.0,
+                                                      );
+                                                      controller.calculateDurationAndDistance();
+                                                      controller.calculateAmount();
+                                                    },
+                                                    child: Container(
+                                                      margin: const EdgeInsets.only(bottom: 8),
+                                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                                                      decoration: BoxDecoration(
+                                                        color: Colors.grey[50],
+                                                        borderRadius: BorderRadius.circular(10),
+                                                        border: Border.all(color: Colors.grey[200]!),
+                                                      ),
+                                                      child: Row(
+                                                        children: [
+                                                          Icon(Icons.access_time, color: Colors.grey[600], size: 18),
+                                                          const SizedBox(width: 12),
+                                                          Expanded(
+                                                            child: Text(
+                                                              destination['address'] ?? '',
+                                                              style: GoogleFonts.poppins(
+                                                                fontSize: 13,
+                                                                color: Colors.black87,
+                                                              ),
+                                                              maxLines: 1,
+                                                              overflow: TextOverflow.ellipsis,
+                                                            ),
+                                                          ),
+                                                          Icon(Icons.arrow_forward_ios, color: Colors.grey[400], size: 14),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  );
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 20),
+                                          ],
+                                          // Pickup and Drop-off Fields with Dashed Line
+                                          Row(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              // Vertical dashed line with markers
+                                              Column(
+                                                children: [
+                                                  Container(
+                                                    width: 24,
+                                                    height: 24,
+                                                    decoration: BoxDecoration(
+                                                      shape: BoxShape.circle,
+                                                      border: Border.all(color: Colors.grey[400]!, width: 2),
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                  Dash(
+                                                    direction: Axis.vertical,
+                                                    length: 40,
+                                                    dashLength: 4,
+                                                    dashColor: Colors.grey[400]!,
+                                                  ),
+                                                  Icon(Icons.location_on, color: AppColors.primary, size: 24),
+                                                ],
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Column(
+                                                  children: [
+                                                    // Pickup Field
+                                                    InkWell(
+                                                      onTap: () async {
+                                                        if (Constant.selectedMapType == 'osm') {
+                                                          Get.to(() => const LocationPicker())?.then((value) async {
+                                                            if (value != null) {
+                                                              controller.sourceLocationController.value.text = value.displayName!;
+                                                              controller.sourceLocationLAtLng.value = LocationLatLng(latitude: value.lat, longitude: value.lon);
+                                                              await controller.calculateDurationAndDistance();
+                                                              controller.calculateAmount();
+                                                            }
+                                                          });
+                                                        } else {
+                                                          await Navigator.push(
+                                                            context,
+                                                            MaterialPageRoute(
+                                                              builder: (context) => PlacePicker(
+                                                                apiKey: Constant.mapAPIKey,
+                                                                onPlacePicked: (result) async {
+                                                                  Get.back();
+                                                                  controller.sourceLocationController.value.text = result.formattedAddress.toString();
+                                                                  controller.sourceLocationLAtLng.value = LocationLatLng(
+                                                                    latitude: result.geometry!.location.lat,
+                                                                    longitude: result.geometry!.location.lng,
+                                                                  );
+                                                                  await controller.calculateDurationAndDistance();
+                                                                  controller.calculateAmount();
+                                                                },
+                                                                region: Constant.regionCode != "all" && Constant.regionCode.isNotEmpty ? Constant.regionCode : null,
+                                                                initialPosition: const LatLng(-33.8567844, 151.213108),
+                                                                useCurrentLocation: true,
+                                                                autocompleteComponents: Constant.regionCode != "all" && Constant.regionCode.isNotEmpty
+                                                                    ? [Component(Component.country, Constant.regionCode)]
+                                                                    : [],
+                                                                selectInitialPosition: true,
+                                                                usePlaceDetailSearch: true,
+                                                                zoomGesturesEnabled: true,
+                                                                zoomControlsEnabled: true,
+                                                                resizeToAvoidBottomInset: false,
+                                                              ),
+                                                            ),
+                                                          );
+                                                        }
+                                                      },
+                                                      child: Obx(
+                                                        () => Container(
+                                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                                                          decoration: BoxDecoration(
+                                                            color: Colors.white,
+                                                            borderRadius: BorderRadius.circular(10),
+                                                            border: Border.all(color: Colors.grey[300]!),
+                                                          ),
+                                                          child: Row(
+                                                            children: [
+                                                              Expanded(
+                                                                child: Text(
+                                                                  controller.sourceLocationController.value.text.isEmpty
+                                                                      ? controller.currentLocation.value.isEmpty
+                                                                          ? 'Enter Your Current Location'.tr
+                                                                          : controller.currentLocation.value
+                                                                      : controller.sourceLocationController.value.text,
+                                                                  style: GoogleFonts.poppins(
+                                                                    fontSize: 14,
+                                                                    color: Colors.black87,
+                                                                  ),
+                                                                  maxLines: 1,
+                                                                  overflow: TextOverflow.ellipsis,
+                                                                ),
+                                                              ),
+                                                              Icon(Icons.flight_takeoff, color: Colors.grey[400], size: 18),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 12),
+                                                    // Drop-off Field
+                                                    InkWell(
+                                                      onTap: () async {
+                                                        if (Constant.selectedMapType == 'osm') {
+                                                          Get.to(() => const LocationPicker())?.then((value) async {
+                                                            if (value != null) {
+                                                              controller.destinationLocationController.value.text = value.displayName!;
+                                                              controller.destinationLocationLAtLng.value = LocationLatLng(latitude: value.lat, longitude: value.lon);
+                                                              await controller.saveRecentDestination(value.displayName!, value.lat, value.lon);
+                                                              await controller.calculateDurationAndDistance();
+                                                              controller.calculateAmount();
+                                                            }
+                                                          });
+                                                        } else {
+                                                          await Navigator.push(
+                                                            context,
+                                                            MaterialPageRoute(
+                                                              builder: (context) => PlacePicker(
+                                                                apiKey: Constant.mapAPIKey,
+                                                                onPlacePicked: (result) async {
+                                                                  Get.back();
+                                                                  controller.destinationLocationController.value.text = result.formattedAddress.toString();
+                                                                  controller.destinationLocationLAtLng.value = LocationLatLng(
+                                                                    latitude: result.geometry!.location.lat,
+                                                                    longitude: result.geometry!.location.lng,
+                                                                  );
+                                                                  await controller.saveRecentDestination(
+                                                                    result.formattedAddress.toString(),
+                                                                    result.geometry!.location.lat,
+                                                                    result.geometry!.location.lng,
+                                                                  );
+                                                                  await controller.calculateDurationAndDistance();
+                                                                  controller.calculateAmount();
+                                                                },
+                                                                region: Constant.regionCode != "all" && Constant.regionCode.isNotEmpty ? Constant.regionCode : null,
+                                                                initialPosition: const LatLng(-33.8567844, 151.213108),
+                                                                useCurrentLocation: true,
+                                                                autocompleteComponents: Constant.regionCode != "all" && Constant.regionCode.isNotEmpty
+                                                                    ? [Component(Component.country, Constant.regionCode)]
+                                                                    : [],
+                                                                selectInitialPosition: true,
+                                                                usePlaceDetailSearch: true,
+                                                                zoomGesturesEnabled: true,
+                                                                zoomControlsEnabled: true,
+                                                                resizeToAvoidBottomInset: false,
+                                                              ),
+                                                            ),
+                                                          );
+                                                        }
+                                                      },
+                                                      child: Obx(
+                                                        () => Container(
+                                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                                                          decoration: BoxDecoration(
+                                                            color: Colors.white,
+                                                            borderRadius: BorderRadius.circular(10),
+                                                            border: Border.all(color: Colors.grey[300]!),
+                                                          ),
+                                                          child: Row(
+                                                            children: [
+                                                              Expanded(
+                                                                child: Text(
+                                                                  controller.destinationLocationController.value.text.isEmpty
+                                                                      ? 'Enter destination Location'.tr
+                                                                      : controller.destinationLocationController.value.text,
+                                                                  style: GoogleFonts.poppins(
+                                                                    fontSize: 14,
+                                                        color: controller.destinationLocationController.value.text.isEmpty
+                                                            ? Colors.grey[600]
+                                                            : Colors.black87,
+                                                      ),
+                                                                  maxLines: 1,
+                                                                  overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                              Icon(Icons.flight_takeoff, color: Colors.grey[400], size: 18),
+                                                ],
+                                                          ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 20),
+                                          // Select Vehicle Section
+                                          Text(
+                                            'Select Vehicle'.tr,
+                                            style: GoogleFonts.poppins(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 16,
+                                              color: Colors.black87,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Obx(
+                                            () => controller.serviceList.isEmpty
+                                                ? Container(
+                                                    padding: const EdgeInsets.all(16),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.grey[50],
+                                                      borderRadius: BorderRadius.circular(10),
+                                                    ),
+                                                    child: Center(
+                                                      child: Text(
+                                                        'No vehicles available'.tr,
+                                                        style: GoogleFonts.poppins(
+                                                          color: Colors.grey[600],
+                                                          fontSize: 14,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  )
+                                                : SizedBox(
+                                                    height: 100,
+                                                    child: ListView.builder(
+                                                      scrollDirection: Axis.horizontal,
+                                                      itemCount: controller.serviceList.length,
+                                                      itemBuilder: (context, index) {
+                                                        final service = controller.serviceList[index];
+                                                        final isSelected = controller.selectedType.value.id == service.id;
+                                                        return InkWell(
+                                                          onTap: () {
+                                                            controller.selectedType.value = service;
+                                                            controller.calculateAmount();
+                                                          },
+                                                          child: Container(
+                                                            width: 100,
+                                                            margin: const EdgeInsets.only(right: 12),
+                                                            padding: const EdgeInsets.all(12),
+                                                            decoration: BoxDecoration(
+                                                              color: isSelected ? AppColors.primary.withOpacity(0.1) : Colors.grey[50],
+                                                              borderRadius: BorderRadius.circular(12),
+                                                              border: Border.all(
+                                                                color: isSelected ? AppColors.primary : Colors.grey[300]!,
+                                                                width: isSelected ? 2 : 1,
+                                                              ),
+                                                            ),
+                                                            child: Column(
+                                                              mainAxisAlignment: MainAxisAlignment.center,
+                                                              children: [
+                                                                Icon(
+                                                                  Icons.directions_car,
+                                                                  color: isSelected ? AppColors.primary : Colors.grey[600],
+                                                                  size: 32,
+                                                                ),
+                                                                const SizedBox(height: 8),
+                                                                Text(
+                                                                  service.title ?? '',
+                                                                  style: GoogleFonts.poppins(
+                                                                    fontSize: 12,
+                                                                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                                                                    color: isSelected ? AppColors.primary : Colors.black87,
+                                                                  ),
+                                                                  textAlign: TextAlign.center,
+                                                                  maxLines: 1,
+                                                                  overflow: TextOverflow.ellipsis,
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                        );
+                                                      },
+                                                    ),
+                                                  ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            // BOOK RIDE Button at Bottom
+                            Positioned(
+                                          scrollDirection: Axis.horizontal,
+                                          children: [
+                                            // Home Address
+                                            if (controller.savedAddresses.any((a) => a.type == 'home'))
+                                              _buildSavedAddressCard(
+                                                context,
+                                                themeChange,
+                                                controller,
+                                                controller.savedAddresses.firstWhere((a) => a.type == 'home'),
+                                                Icons.home,
+                                                Colors.blue,
+                                              ),
+                                            // Work Address
+                                            if (controller.savedAddresses.any((a) => a.type == 'work'))
+                                              _buildSavedAddressCard(
+                                                context,
+                                                themeChange,
+                                                controller,
+                                                controller.savedAddresses.firstWhere((a) => a.type == 'work'),
+                                                Icons.work,
+                                                Colors.orange,
+                                              ),
+                                            // Other addresses (show first 3)
+                                            ...controller.savedAddresses
+                                                .where((a) => a.type == 'other')
+                                                .take(3)
+                                                .map((address) => _buildSavedAddressCard(
+                                                      context,
+                                                      themeChange,
+                                                      controller,
+                                                      address,
+                                                      Icons.location_on,
+                                                      Colors.grey,
+                                                    )),
+                                            // Manage Addresses Button
+                                            _buildManageAddressesCard(context, themeChange),
+                                          ],
+                                        ),
+                                      ),
+                                    if (controller.savedAddresses.isNotEmpty)
+                                      const SizedBox(
+                                        height: 16,
+                                      ),
+                                    // Recent Destinations Section
+                                    if (controller.recentDestinations.isNotEmpty) ...[
+                                      Text(
+                                        'Recent Destinations'.tr,
+                                        style: GoogleFonts.poppins(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      SizedBox(
+                                        height: 60,
+                                        child: ListView.builder(
+                                          scrollDirection: Axis.horizontal,
+                                          itemCount: controller.recentDestinations.length,
+                                          itemBuilder: (context, index) {
+                                            final destination = controller.recentDestinations[index];
+                                            return Padding(
+                                              padding: const EdgeInsets.only(right: 12),
+                                              child: InkWell(
+                                                onTap: () {
+                                                  controller.destinationLocationController.value.text = destination['address'] ?? '';
+                                                  controller.destinationLocationLAtLng.value = LocationLatLng(
+                                                    latitude: (destination['latitude'] as num?)?.toDouble() ?? 0.0,
+                                                    longitude: (destination['longitude'] as num?)?.toDouble() ?? 0.0,
+                                                  );
+                                                  controller.calculateDurationAndDistance();
+                                                  controller.calculateAmount();
+                                                },
+                                                child: Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.grey[100],
+                                                    borderRadius: BorderRadius.circular(12),
+                                                    border: Border.all(color: Colors.grey[300]!),
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      Icon(Icons.history, color: Colors.grey[600], size: 20),
+                                                      const SizedBox(width: 8),
+                                                      Text(
+                                                        destination['address'] ?? '',
+                                                        style: GoogleFonts.poppins(
+                                                          fontSize: 14,
+                                                          color: Colors.black87,
+                                                        ),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                      const SizedBox(height: 16),
+                                    ],
+                                    // Upcoming Scheduled Rides Section
+                                    if (controller.upcomingRides.isNotEmpty) ...[
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            'Upcoming Rides'.tr,
+                                            style: GoogleFonts.poppins(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 16,
+                                            ),
+                                          ),
+                                          TextButton(
+                                            onPressed: () {
+                                              Get.to(() => const ScheduledRidesScreen());
+                                            },
+                                            child: Text('View All'.tr),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      ...controller.upcomingRides.map(
+                                        (ride) => _buildUpcomingRideCard(context, themeChange, controller, ride),
+                                      ),
+                                      const SizedBox(height: 16),
+                                    ],
+                                    controller.sourceLocationLAtLng.value.latitude == null
+                                        ? InkWell(
+                                            onTap: () async {
+                                              print("::::::::::22::::::::::::");
+                                              if (Constant.selectedMapType == 'osm') {
+                                                Get.to(() => const LocationPicker())?.then((value) async {
+                                                  if (value != null) {
+                                                    controller.sourceLocationController.value.text = value.displayName!;
+                                                    controller.sourceLocationLAtLng.value = LocationLatLng(latitude: value.lat, longitude: value.lon);
+                                                    await controller.calculateDurationAndDistance();
+                                                    controller.calculateAmount();
+                                                  }
+                                                });
+                                              } else {
+                                                await Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (context) => PlacePicker(
+                                                      apiKey: Constant.mapAPIKey,
+                                                      onPlacePicked: (result) async {
+                                                        Get.back();
+                                                        controller.sourceLocationController.value.text = result.formattedAddress.toString();
+                                                        controller.sourceLocationLAtLng.value =
+                                                            LocationLatLng(latitude: result.geometry!.location.lat, longitude: result.geometry!.location.lng);
+                                                        await controller.calculateDurationAndDistance();
+                                                        controller.calculateAmount();
+                                                      },
+                                                      region: Constant.regionCode != "all" && Constant.regionCode.isNotEmpty ? Constant.regionCode : null,
+                                                      initialPosition: const LatLng(-33.8567844, 151.213108),
+                                                      useCurrentLocation: true,
+                                                      autocompleteComponents:
+                                                          Constant.regionCode != "all" && Constant.regionCode.isNotEmpty ? [Component(Component.country, Constant.regionCode)] : [],
+                                                      // Add this line
+                                                      selectInitialPosition: true,
+                                                      usePinPointingSearch: true,
+                                                      usePlaceDetailSearch: true,
+                                                      zoomGesturesEnabled: true,
+                                                      zoomControlsEnabled: true,
+                                                      resizeToAvoidBottomInset: false, // only works in page mode, less flickery, remove if wrong offsets
+                                                    ),
+                                                  ),
+                                                );
+                                              }
+                                            },
+                                            child: TextFieldThem.buildTextFiled(context,
+                                                hintText: 'Enter Your Current Location'.tr, controller: controller.sourceLocationController.value, enable: false))
+                                        : Row(
+                                            children: [
+                                              Column(
+                                                children: [
+                                                  SvgPicture.asset(themeChange.getThem() ? 'assets/icons/ic_source_dark.svg' : 'assets/icons/ic_source.svg', width: 18),
+                                                  Dash(direction: Axis.vertical, length: Responsive.height(6, context), dashLength: 12, dashColor: AppColors.dottedDivider),
+                                                  SvgPicture.asset(themeChange.getThem() ? 'assets/icons/ic_destination_dark.svg' : 'assets/icons/ic_destination.svg', width: 20),
+                                                ],
+                                              ),
+                                              const SizedBox(
+                                                width: 18,
+                                              ),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    InkWell(
+                                                        onTap: () async {
+                                                          print("::::::::::33::::::::::::");
+                                                          if (Constant.selectedMapType == 'osm') {
+                                                            Get.to(() => const LocationPicker())?.then((value) async {
+                                                              if (value != null) {
+                                                                controller.sourceLocationController.value.text = value.displayName!;
+                                                                controller.sourceLocationLAtLng.value = LocationLatLng(latitude: value.lat, longitude: value.lon);
+                                                                await controller.calculateDurationAndDistance();
+                                                                controller.calculateAmount();
+                                                              }
+                                                            });
+                                                          } else {
+                                                            await Navigator.push(
+                                                              context,
+                                                              MaterialPageRoute(
+                                                                builder: (context) => PlacePicker(
+                                                                  apiKey: Constant.mapAPIKey,
+                                                                  onPlacePicked: (result) async {
+                                                                    Get.back();
+                                                                    controller.sourceLocationController.value.text = result.formattedAddress.toString();
+                                                                    controller.sourceLocationLAtLng.value =
+                                                                        LocationLatLng(latitude: result.geometry!.location.lat, longitude: result.geometry!.location.lng);
+                                                                    await controller.calculateDurationAndDistance();
+                                                                    controller.calculateAmount();
+                                                                  },
+                                                                  region: Constant.regionCode != "all" && Constant.regionCode.isNotEmpty ? Constant.regionCode : null,
+                                                                  initialPosition: const LatLng(-33.8567844, 151.213108),
+                                                                  useCurrentLocation: true,
+                                                                  autocompleteComponents: Constant.regionCode != "all" && Constant.regionCode.isNotEmpty
+                                                                      ? [Component(Component.country, Constant.regionCode)]
+                                                                      : [],
+                                                                  selectInitialPosition: true,
+                                                                  usePinPointingSearch: true,
+                                                                  usePlaceDetailSearch: true,
+                                                                  zoomGesturesEnabled: true,
+                                                                  zoomControlsEnabled: true,
+                                                                  resizeToAvoidBottomInset: false, // only works in page mode, less flickery, remove if wrong offsets
+                                                                ),
+                                                              ),
+                                                            );
+                                                          }
+                                                        },
+                                                        child: Row(
+                                                          children: [
+                                                            Expanded(
+                                                              child: TextFieldThem.buildTextFiled(context,
+                                                                  hintText: 'Enter Location'.tr, controller: controller.sourceLocationController.value, enable: false),
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 10,
+                                                            ),
+                                                            InkWell(
+                                                                onTap: () {
+                                                                  ariPortDialog(context, controller, true);
+                                                                },
+                                                                child: const Icon(Icons.flight_takeoff))
+                                                          ],
+                                                        )),
+                                                    SizedBox(height: Responsive.height(1, context)),
+                                                    InkWell(
+                                                        onTap: () async {
+                                                          print("::::::::::11::::::::::::");
+                                                          if (Constant.selectedMapType == 'osm') {
+                                                            Get.to(() => const LocationPicker())?.then((value) async {
+                                                              if (value != null) {
+                                                                controller.destinationLocationController.value.text = value.displayName!;
+                                                                controller.destinationLocationLAtLng.value = LocationLatLng(latitude: value.lat, longitude: value.lon);
+                                                                await controller.calculateDurationAndDistance();
+                                                                controller.calculateAmount();
+                                                              }
+                                                            });
+                                                          } else {
+                                                            await Navigator.push(
+                                                              context,
+                                                              MaterialPageRoute(
+                                                                builder: (context) => PlacePicker(
+                                                                  apiKey: Constant.mapAPIKey,
+                                                                  onPlacePicked: (result) async {
+                                                                    Get.back();
+                                                                    controller.destinationLocationController.value.text = result.formattedAddress.toString();
+                                                                    controller.destinationLocationLAtLng.value =
+                                                                        LocationLatLng(latitude: result.geometry!.location.lat, longitude: result.geometry!.location.lng);
+                                                                    await controller.calculateDurationAndDistance();
+                                                                    controller.calculateAmount();
+                                                                  },
+                                                                  region: Constant.regionCode != "all" && Constant.regionCode.isNotEmpty ? Constant.regionCode : null,
+                                                                  initialPosition: const LatLng(-33.8567844, 151.213108),
+                                                                  useCurrentLocation: true,
+                                                                  autocompleteComponents: Constant.regionCode != "all" && Constant.regionCode.isNotEmpty
+                                                                      ? [Component(Component.country, Constant.regionCode)]
+                                                                      : [],
+                                                                  selectInitialPosition: true,
+                                                                  usePinPointingSearch: true,
+                                                                  usePlaceDetailSearch: true,
+                                                                  zoomGesturesEnabled: true,
+                                                                  zoomControlsEnabled: true,
+                                                                  resizeToAvoidBottomInset: false, // only works in page mode, less flickery, remove if wrong offsets
+                                                                ),
+                                                              ),
+                                                            );
+                                                          }
+                                                        },
+                                                        child: Row(
+                                                          children: [
+                                                            Expanded(
+                                                              child: TextFieldThem.buildTextFiled(context,
+                                                                  hintText: 'Enter destination Location'.tr,
+                                                                  controller: controller.destinationLocationController.value,
+                                                                  enable: false),
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 10,
+                                                            ),
+                                                            InkWell(
+                                                                onTap: () {
+                                                                  ariPortDialog(context, controller, false);
+                                                                },
+                                                                child: const Icon(Icons.flight_takeoff))
+                                                          ],
+                                                        )),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                    const SizedBox(
+                                      height: 20,
+                                    ),
+                                    Text("Select Vehicle".tr, style: GoogleFonts.poppins(fontWeight: FontWeight.w500, letterSpacing: 1)),
+                                    const SizedBox(
+                                      height: 05,
+                                    ),
+                                    SizedBox(
+                                      height: Responsive.height(18, context),
+                                      child: ListView.builder(
+                                        itemCount: controller.serviceList.length,
+                                        scrollDirection: Axis.horizontal,
+                                        shrinkWrap: true,
+                                        itemBuilder: (context, index) {
+                                          ServiceModel serviceModel = controller.serviceList[index];
+                                          return Obx(
+                                            () => InkWell(
+                                              onTap: () {
+                                                controller.selectedType.value = serviceModel;
+                                                controller.calculateAmount();
+                                              },
+                                              child: Padding(
+                                                padding: const EdgeInsets.all(6.0),
+                                                child: Container(
+                                                  width: Responsive.width(28, context),
+                                                  decoration: BoxDecoration(
+                                                      color: controller.selectedType.value == serviceModel
+                                                          ? themeChange.getThem()
+                                                              ? AppColors.darkModePrimary
+                                                              : AppColors.primary
+                                                          : themeChange.getThem()
+                                                              ? AppColors.darkService
+                                                              : controller.colors[index % controller.colors.length],
+                                                      borderRadius: const BorderRadius.all(
+                                                        Radius.circular(20),
+                                                      )),
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.center,
+                                                    mainAxisAlignment: MainAxisAlignment.center,
+                                                    children: [
+                                                      Container(
+                                                        decoration: BoxDecoration(
+                                                            color: Theme.of(context).colorScheme.background,
+                                                            borderRadius: const BorderRadius.all(
+                                                              Radius.circular(20),
+                                                            )),
+                                                        child: Padding(
+                                                          padding: const EdgeInsets.all(8.0),
+                                                          child: CachedNetworkImage(
+                                                            imageUrl: serviceModel.image.toString(),
+                                                            fit: BoxFit.contain,
+                                                            height: Responsive.height(8, context),
+                                                            width: Responsive.width(18, context),
+                                                            placeholder: (context, url) => Constant.loader(),
+                                                            errorWidget: (context, url, error) => Image.network(Constant.userPlaceHolder),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(
+                                                        height: 10,
+                                                      ),
+                                                      Text(Constant.localizationTitle(serviceModel.title),
+                                                          style: GoogleFonts.poppins(
+                                                              color: controller.selectedType.value == serviceModel
+                                                                  ? themeChange.getThem()
+                                                                      ? Colors.black
+                                                                      : Colors.white
+                                                                  : themeChange.getThem()
+                                                                      ? Colors.white
+                                                                      : Colors.black)),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    // Banners (repositioned below services)
+                                    Visibility(
+                                      visible: controller.bannerList.isNotEmpty,
+                                      child: Column(
+                                        children: [
+                                          SizedBox(
+                                            height: MediaQuery.of(context).size.height * 0.18,
+                                            child: PageView.builder(
+                                              padEnds: false,
+                                              itemCount: controller.bannerList.length,
+                                              scrollDirection: Axis.horizontal,
+                                              controller: controller.pageController,
+                                              itemBuilder: (context, index) {
+                                                BannerModel bannerModel = controller.bannerList[index];
+                                                return Padding(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                                  child: CachedNetworkImage(
+                                                    imageUrl: bannerModel.image.toString(),
+                                                    imageBuilder: (context, imageProvider) => Container(
+                                                      decoration: BoxDecoration(
+                                                        borderRadius: BorderRadius.circular(20),
+                                                        image: DecorationImage(image: imageProvider, fit: BoxFit.cover),
+                                                      ),
+                                                    ),
+                                                    color: Colors.black.withOpacity(0.5),
+                                                    placeholder: (context, url) => const Center(child: CircularProgressIndicator()),
+                                                    fit: BoxFit.cover,
+                                                  ),
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                          const SizedBox(height: 16),
+                                        ],
+                                      ),
+                                    ),
+                                    Obx(
+                                      () => controller.sourceLocationLAtLng.value.latitude != null &&
+                                              controller.destinationLocationLAtLng.value.latitude != null &&
+                                              controller.amount.value.isNotEmpty
+                                          ? Column(
+                                              children: [
+                                                const SizedBox(
+                                                  height: 10,
+                                                ),
+                                                Padding(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                                  child: Container(
+                                                    width: Responsive.width(100, context),
+                                                    decoration: const BoxDecoration(color: AppColors.gray, borderRadius: BorderRadius.all(Radius.circular(10))),
+                                                    child: Padding(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                                        child: Center(
+                                                          child: controller.selectedType.value.offerRate == true
+                                                              ? RichText(
+                                                                  text: TextSpan(
+                                                                    text:
+                                                                        'Recommended Price is ${Constant.amountShow(amount: controller.amount.value)}. Approx time ${controller.duration}. Approx distance ${double.parse(controller.distance.value).toStringAsFixed(Constant.currencyModel!.decimalDigits!)} ${Constant.distanceType}'
+                                                                            .tr,
+                                                                    style: GoogleFonts.poppins(color: Colors.black),
+                                                                  ),
+                                                                )
+                                                              : RichText(
+                                                                  text: TextSpan(
+                                                                      text:
+                                                                          'Your Price is ${Constant.amountShow(amount: controller.amount.value)}. Approx time ${controller.duration}. Approx distance ${double.parse(controller.distance.value).toStringAsFixed(Constant.currencyModel!.decimalDigits!)} ${Constant.distanceType}'
+                                                                              .tr,
+                                                                      style: GoogleFonts.poppins(color: Colors.black)),
+                                                                ),
+                                                        )),
+                                                  ),
+                                                ),
+                                              ],
+                                            )
+                                          : Container(),
+                                    ),
+                                    const SizedBox(
+                                      height: 10,
+                                    ),
+                                    controller.selectedType.value.isAcNonAc == true
+                                        ? Obx(
+                                            () => Column(
+                                              children: [
+                                                Align(
+                                                  alignment: Alignment.topLeft,
+                                                  child: Text(
+                                                    "Select A/C OR Non A/C".tr,
+                                                    style: GoogleFonts.poppins(
+                                                      fontWeight: FontWeight.w500,
+                                                      letterSpacing: 1,
+                                                    ),
+                                                  ),
+                                                ),
+                                                SwitchListTile.adaptive(
+                                                  activeColor: AppColors.darkModePrimary,
+                                                  title: Text(
+                                                    'A/C'.tr.tr,
+                                                    style: TextStyle(
+                                                      fontSize: 16,
+                                                      color: isDarkMode(context) ? Colors.white : Colors.black,
+                                                      fontFamily: "Poppins",
+                                                    ),
+                                                  ),
+                                                  value: controller.isAcSelected.value,
+                                                  onChanged: (bool newValue) {
+                                                    if (controller.sourceLocationLAtLng.value.latitude != null &&
+                                                        controller.destinationLocationLAtLng.value.latitude != null &&
+                                                        controller.amount.value.isNotEmpty) {
+                                                      controller.isAcSelected.value = newValue;
+                                                      controller.calculateAmount();
+                                                    } else {
+                                                      ShowToastDialog.showToast("Please select source and destination location".tr);
+                                                    }
+                                                  },
+                                                ),
+                                              ],
+                                            ),
+                                          )
+                                        : SizedBox.shrink(),
+                                    controller.selectedType.value.offerRate == true
+                                        ? const SizedBox(
+                                            height: 10,
+                                          )
+                                        : SizedBox.shrink(),
+                                    Visibility(
+                                      visible: controller.selectedType.value.offerRate == true,
+                                      child: TextFieldThem.buildTextFiledWithPrefixIcon(
+                                        context,
+                                        hintText: "Enter your offer rate".tr,
+                                        controller: controller.offerYourRateController.value,
+                                        inputFormatters: <TextInputFormatter>[
+                                          FilteringTextInputFormatter.allow(RegExp(r'[0-9*]')),
+                                        ],
+                                        prefix: Padding(
+                                          padding: const EdgeInsets.only(right: 10),
+                                          child: Text(Constant.currencyModel!.symbol.toString()),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(
+                                      height: 10,
+                                    ),
+                                    InkWell(
+                                      onTap: () {
+                                        someOneTakingDialog(context, controller);
+                                      },
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          borderRadius: const BorderRadius.all(Radius.circular(4)),
+                                          border: Border.all(color: AppColors.textFieldBorder, width: 1),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                                          child: Row(
+                                            children: [
+                                              const Icon(Icons.person),
+                                              const SizedBox(
+                                                width: 10,
+                                              ),
+                                              Expanded(
+                                                  child: Text(
+                                                controller.selectedTakingRide.value.fullName == "Myself" ? "Myself".tr : controller.selectedTakingRide.value.fullName.toString(),
+                                                style: GoogleFonts.poppins(),
+                                              )),
+                                              const Icon(Icons.arrow_drop_down_outlined)
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(
+                                      height: 10,
+                                    ),
+                                    InkWell(
+                                      onTap: () {
+                                        paymentMethodDialog(context, controller);
+                                      },
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          borderRadius: const BorderRadius.all(Radius.circular(4)),
+                                          border: Border.all(color: AppColors.textFieldBorder, width: 1),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                                          child: Row(
+                                            children: [
+                                              SvgPicture.asset(
+                                                'assets/icons/ic_payment.svg',
+                                                width: 26,
+                                              ),
+                                              const SizedBox(
+                                                width: 10,
+                                              ),
+                                              Expanded(
+                                                  child: Text(
+                                                controller.selectedPaymentMethod.value.isNotEmpty ? controller.selectedPaymentMethod.value : "Select Payment type".tr,
+                                                style: GoogleFonts.poppins(),
+                                              )),
+                                              const Icon(Icons.arrow_drop_down_outlined)
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(
+                                      height: 10,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ), // Closes SingleChildScrollView
+                            ), // Closes outer Padding
+                            // BOOK RIDE Button at Bottom
+                            Positioned(
+                              bottom: 0,
+                              left: 0,
+                              right: 0,
+                              child: Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withOpacity(0.1),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, -2),
+                                    ),
+                                  ],
+                                ),
+                                child: SafeArea(
+                                  child: ButtonThem.buildButton(
+                                    context,
+                                    title: "BOOK RIDE".tr,
+                                    btnWidthRatio: 1.0,
+                                    onPress: () async {
+                                      try {
+                                      bool isPaymentNotCompleted = await FireStoreUtils.paymentStatusCheck();
+                                      if (controller.selectedPaymentMethod.value.isEmpty) {
+                                        ShowToastDialog.showToast("Please select Payment Method".tr);
+                                      } else if (controller.sourceLocationController.value.text.isEmpty) {
+                                        ShowToastDialog.showToast("Please select source location".tr);
+                                      } else if (controller.destinationLocationController.value.text.isEmpty) {
+                                        ShowToastDialog.showToast("Please select destination location".tr);
+                                        } else {
+                                          // Safe distance parsing
+                                          double? distanceValue = double.tryParse(controller.distance.value);
+                                          if (distanceValue == null || distanceValue <= 2) {
+                                        ShowToastDialog.showToast("Please select more than two ${Constant.distanceType} location".tr);
+                                            return;
+                                          }
+                                          
+                                          if (controller.selectedType.value.offerRate == true && controller.offerYourRateController.value.text.isEmpty) {
+                                        ShowToastDialog.showToast("Please Enter offer rate".tr);
+                                      } else if (isPaymentNotCompleted) {
+                                        showAlertDialog(context);
+                                      } else {
+                                        ShowToastDialog.showLoader("Please wait");
+                                            try {
+                                        OrderModel orderModel = OrderModel();
+                                        orderModel.id = Constant.getUuid();
+                                        orderModel.userId = FireStoreUtils.getCurrentUid();
+                                        orderModel.sourceLocationName = controller.sourceLocationController.value.text;
+                                        orderModel.destinationLocationName = controller.destinationLocationController.value.text;
+                                        orderModel.sourceLocationLAtLng = controller.sourceLocationLAtLng.value;
+                                        orderModel.destinationLocationLAtLng = controller.destinationLocationLAtLng.value;
+                                        orderModel.distance = controller.distance.value;
+                                        orderModel.acNonAcCharges = '';
+                                        orderModel.duration = controller.duration.value;
+                                        orderModel.distanceType = Constant.distanceType;
+                                        orderModel.offerRate =
+                                            controller.selectedType.value.offerRate == true ? controller.offerYourRateController.value.text : controller.amount.value;
+                                        orderModel.serviceId = controller.selectedType.value.id;
+                                              
+                                              // Safe latitude/longitude parsing
+                                              double? sourceLat = controller.sourceLocationLAtLng.value.latitude;
+                                              double? sourceLng = controller.sourceLocationLAtLng.value.longitude;
+                                              
+                                              if (sourceLat == null || sourceLng == null) {
+                                                ShowToastDialog.closeLoader();
+                                                ShowToastDialog.showToast("Invalid source location".tr);
+                                                return;
+                                              }
+                                              
+                                        GeoFirePoint position = Geoflutterfire()
+                                                  .point(latitude: sourceLat, longitude: sourceLng);
+
+                                        orderModel.position = Positions(geoPoint: position.geoPoint, geohash: position.hash);
+                                        orderModel.createdDate = Timestamp.now();
+                                        orderModel.status = Constant.ridePlaced;
+                                        orderModel.paymentType = controller.selectedPaymentMethod.value;
+                                        orderModel.paymentStatus = false;
+                                        orderModel.service = controller.selectedType.value;
+                                              
+                                              // Safe admin commission access
+                                              if (controller.selectedType.value.adminCommission != null) {
+                                        orderModel.adminCommission = controller.selectedType.value.adminCommission!.isEnabled == false
+                                            ? controller.selectedType.value.adminCommission!
+                                            : Constant.adminCommission;
+                                              } else {
+                                                orderModel.adminCommission = Constant.adminCommission;
+                                              }
+                                              
+                                        orderModel.otp = Constant.getReferralCode();
+                                        orderModel.isAcSelected = controller.selectedType.value.isAcNonAc == true ? controller.isAcSelected.value : false;
+                                        orderModel.taxList = Constant.taxList;
+                                        if (controller.selectedTakingRide.value.fullName != "Myself") {
+                                          orderModel.someOneElse = controller.selectedTakingRide.value;
+                                        }
+
+                                              bool orderPlaced = false;
+                                        for (int i = 0; i < controller.zoneList.length; i++) {
+                                                if (controller.zoneList[i].area != null) {
+                                                  // Safe latitude/longitude parsing for zone check
+                                                  double? zoneCheckLat = sourceLat;
+                                                  double? zoneCheckLng = sourceLng;
+                                                  
+                                                  if (zoneCheckLat != null && zoneCheckLng != null) {
+                                          if (Constant.isPointInPolygon(
+                                                        LatLng(zoneCheckLat, zoneCheckLng),
+                                              controller.zoneList[i].area!)) {
+                                            controller.selectedZone.value = controller.zoneList[i];
+                                            orderModel.zoneId = controller.selectedZone.value.id;
+                                            orderModel.zone = controller.selectedZone.value;
+                                                      
+                                                      try {
+                                            await FireStoreUtils().sendOrderDataFuture(orderModel).then((eventData) async {
+                                              for (var driver in eventData) {
+                                                if (driver.fcmToken != null) {
+                                                  Map<String, dynamic> playLoad = <String, dynamic>{"type": "city_order", "orderId": orderModel.id};
+                                                  await SendNotification.sendOneNotification(
+                                                      token: driver.fcmToken.toString(),
+                                                      title: 'New Ride Available'.tr,
+                                                      body: 'A customer has placed a ride near your location.'.tr,
+                                                      payload: playLoad);
+                                                }
+                                              }
+                                                        }).catchError((error) {
+                                                          debugPrint('Error sending order to drivers: $error');
+                                            });
+                                                        
+                                            await FireStoreUtils.setOrder(orderModel).then((value) {
+                                                          ShowToastDialog.closeLoader();
+                                              ShowToastDialog.showToast("Ride Placed successfully".tr);
+                                              controller.dashboardController.selectedDrawerIndex(2);
+                                                        }).catchError((error) {
+                                              ShowToastDialog.closeLoader();
+                                                          ShowToastDialog.showToast("Failed to place ride. Please try again.".tr);
+                                                          debugPrint('Error setting order: $error');
+                                            });
+                                                        
+                                                        orderPlaced = true;
+                                            break;
+                                                      } catch (e) {
+                                                        ShowToastDialog.closeLoader();
+                                                        ShowToastDialog.showToast("Error placing order: ${e.toString()}".tr);
+                                                        debugPrint('Error in order placement: $e');
+                                                        return;
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                              
+                                              if (!orderPlaced) {
+                                                ShowToastDialog.closeLoader();
+                                            ShowToastDialog.showToast(
+                                                    "Services are currently unavailable on the selected location. Please reach out to the administrator for assistance.".tr,
+                                                );
+                                              }
+                                            } catch (e) {
+                                              ShowToastDialog.closeLoader();
+                                              ShowToastDialog.showToast("Error: ${e.toString()}".tr);
+                                              debugPrint('Error in booking flow: $e');
+                                            }
+                                          }
+                                        }
+                                      } catch (e) {
+                                        ShowToastDialog.closeLoader();
+                                        ShowToastDialog.showToast("An error occurred. Please try again.".tr);
+                                        debugPrint('Error in onPress: $e');
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      ), // Closes Expanded
+                    ],
+                  ),
+            );
+          }),
+    );
+  }
+
+  paymentMethodDialog(BuildContext context, HomeController controller) {
+    return showModalBottomSheet(
+        backgroundColor: Theme.of(context).colorScheme.background,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.only(topRight: Radius.circular(15), topLeft: Radius.circular(15))),
+        context: context,
+        isScrollControlled: true,
+        isDismissible: false,
+        builder: (context) {
+          final themeChange = Provider.of<DarkThemeProvider>(context);
+
+          return FractionallySizedBox(
+            heightFactor: 0.9,
+            child: StatefulBuilder(builder: (context, setState) {
+              return Obx(
+                () => Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(8.0),
+                        child: Row(
+                          children: [
+                            InkWell(
+                                onTap: () {
+                                  Get.back();
+                                },
+                                child: const Icon(Icons.arrow_back_ios)),
+                            const Expanded(
+                                child: Center(
+                                    child: Text(
+                              "Select Payment Method",
+                            ))),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            children: [
+                              Visibility(
+                                visible: controller.paymentModel.value.cash!.enable == true,
+                                child: Obx(
+                                  () => Column(
+                                    children: [
+                                      const SizedBox(
+                                        height: 10,
+                                      ),
+                                      InkWell(
+                                        onTap: () {
+                                          controller.selectedPaymentMethod.value = controller.paymentModel.value.cash!.name.toString();
+                                        },
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                            border: Border.all(
+                                                color: controller.selectedPaymentMethod.value == controller.paymentModel.value.cash!.name.toString()
+                                                    ? themeChange.getThem()
+                                                        ? AppColors.darkModePrimary
+                                                        : AppColors.primary
+                                                    : AppColors.textFieldBorder,
+                                                width: 1),
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                            child: Row(
+                                              children: [
+                                                Container(
+                                                  height: 40,
+                                                  width: 80,
+                                                  decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                  child: const Padding(
+                                                    padding: EdgeInsets.all(8.0),
+                                                    child: Icon(Icons.money, color: Colors.black),
+                                                  ),
+                                                ),
+                                                const SizedBox(
+                                                  width: 10,
+                                                ),
+                                                Expanded(
+                                                  child: Text(
+                                                    controller.paymentModel.value.cash!.name.toString(),
+                                                    style: GoogleFonts.poppins(),
+                                                  ),
+                                                ),
+                                                Radio(
+                                                  value: controller.paymentModel.value.cash!.name.toString(),
+                                                  groupValue: controller.selectedPaymentMethod.value,
+                                                  activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                  onChanged: (value) {
+                                                    controller.selectedPaymentMethod.value = controller.paymentModel.value.cash!.name.toString();
+                                                  },
+                                                )
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Visibility(
+                                visible: controller.paymentModel.value.wallet!.enable == true,
+                                child: Obx(
+                                  () => Column(
+                                    children: [
+                                      const SizedBox(
+                                        height: 10,
+                                      ),
+                                      InkWell(
+                                        onTap: () {
+                                          controller.selectedPaymentMethod.value = controller.paymentModel.value.wallet!.name.toString();
+                                        },
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                            border: Border.all(
+                                                color: controller.selectedPaymentMethod.value == controller.paymentModel.value.wallet!.name.toString()
+                                                    ? themeChange.getThem()
+                                                        ? AppColors.darkModePrimary
+                                                        : AppColors.primary
+                                                    : AppColors.textFieldBorder,
+                                                width: 1),
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                            child: Row(
+                                              children: [
+                                                Container(
+                                                  height: 40,
+                                                  width: 80,
+                                                  decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                  child: Padding(
+                                                    padding: const EdgeInsets.all(8.0),
+                                                    child: SvgPicture.asset('assets/icons/ic_wallet.svg', color: AppColors.primary),
+                                                  ),
+                                                ),
+                                                const SizedBox(
+                                                  width: 10,
+                                                ),
+                                                Expanded(
+                                                  child: Text(
+                                                    controller.paymentModel.value.wallet!.name.toString(),
+                                                    style: GoogleFonts.poppins(),
+                                                  ),
+                                                ),
+                                                Radio(
+                                                  value: controller.paymentModel.value.wallet!.name.toString(),
+                                                  groupValue: controller.selectedPaymentMethod.value,
+                                                  activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                  onChanged: (value) {
+                                                    controller.selectedPaymentMethod.value = controller.paymentModel.value.wallet!.name.toString();
+                                                  },
+                                                )
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Visibility(
+                                visible: controller.paymentModel.value.strip!.enable == true,
+                                child: Obx(
+                                  () => Column(
+                                    children: [
+                                      const SizedBox(
+                                        height: 10,
+                                      ),
+                                      InkWell(
+                                        onTap: () {
+                                          controller.selectedPaymentMethod.value = controller.paymentModel.value.strip!.name.toString();
+                                        },
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                            border: Border.all(
+                                                color: controller.selectedPaymentMethod.value == controller.paymentModel.value.strip!.name.toString()
+                                                    ? themeChange.getThem()
+                                                        ? AppColors.darkModePrimary
+                                                        : AppColors.primary
+                                                    : AppColors.textFieldBorder,
+                                                width: 1),
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                            child: Row(
+                                              children: [
+                                                Container(
+                                                  height: 40,
+                                                  width: 80,
+                                                  decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                  child: Padding(
+                                                    padding: const EdgeInsets.all(8.0),
+                                                    child: Image.asset('assets/images/stripe.png'),
+                                                  ),
+                                                ),
+                                                const SizedBox(
+                                                  width: 10,
+                                                ),
+                                                Expanded(
+                                                  child: Text(
+                                                    controller.paymentModel.value.strip!.name.toString(),
+                                                    style: GoogleFonts.poppins(),
+                                                  ),
+                                                ),
+                                                Radio(
+                                                  value: controller.paymentModel.value.strip!.name.toString(),
+                                                  groupValue: controller.selectedPaymentMethod.value,
+                                                  activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                  onChanged: (value) {
+                                                    controller.selectedPaymentMethod.value = controller.paymentModel.value.strip!.name.toString();
+                                                  },
+                                                )
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Visibility(
+                                visible: controller.paymentModel.value.paypal!.enable == true,
+                                child: Column(
+                                  children: [
+                                    const SizedBox(
+                                      height: 10,
+                                    ),
+                                    InkWell(
+                                      onTap: () {
+                                        controller.selectedPaymentMethod.value = controller.paymentModel.value.paypal!.name.toString();
+                                      },
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                          border: Border.all(
+                                              color: controller.selectedPaymentMethod.value == controller.paymentModel.value.paypal!.name.toString()
+                                                  ? themeChange.getThem()
+                                                      ? AppColors.darkModePrimary
+                                                      : AppColors.primary
+                                                  : AppColors.textFieldBorder,
+                                              width: 1),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                height: 40,
+                                                width: 80,
+                                                decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(8.0),
+                                                  child: Image.asset('assets/images/paypal.png'),
+                                                ),
+                                              ),
+                                              const SizedBox(
+                                                width: 10,
+                                              ),
+                                              Expanded(
+                                                child: Text(
+                                                  controller.paymentModel.value.paypal!.name.toString(),
+                                                  style: GoogleFonts.poppins(),
+                                                ),
+                                              ),
+                                              Radio(
+                                                value: controller.paymentModel.value.paypal!.name.toString(),
+                                                groupValue: controller.selectedPaymentMethod.value,
+                                                activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                onChanged: (value) {
+                                                  controller.selectedPaymentMethod.value = controller.paymentModel.value.paypal!.name.toString();
+                                                },
+                                              )
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Visibility(
+                                visible: controller.paymentModel.value.payStack!.enable == true,
+                                child: Column(
+                                  children: [
+                                    const SizedBox(
+                                      height: 10,
+                                    ),
+                                    InkWell(
+                                      onTap: () {
+                                        controller.selectedPaymentMethod.value = controller.paymentModel.value.payStack!.name.toString();
+                                      },
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                          border: Border.all(
+                                              color: controller.selectedPaymentMethod.value == controller.paymentModel.value.payStack!.name.toString()
+                                                  ? themeChange.getThem()
+                                                      ? AppColors.darkModePrimary
+                                                      : AppColors.primary
+                                                  : AppColors.textFieldBorder,
+                                              width: 1),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                height: 40,
+                                                width: 80,
+                                                decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(8.0),
+                                                  child: Image.asset('assets/images/paystack.png'),
+                                                ),
+                                              ),
+                                              const SizedBox(
+                                                width: 10,
+                                              ),
+                                              Expanded(
+                                                child: Text(
+                                                  controller.paymentModel.value.payStack!.name.toString(),
+                                                  style: GoogleFonts.poppins(),
+                                                ),
+                                              ),
+                                              Radio(
+                                                value: controller.paymentModel.value.payStack!.name.toString(),
+                                                groupValue: controller.selectedPaymentMethod.value,
+                                                activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                onChanged: (value) {
+                                                  controller.selectedPaymentMethod.value = controller.paymentModel.value.payStack!.name.toString();
+                                                },
+                                              )
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Visibility(
+                                visible: controller.paymentModel.value.mercadoPago!.enable == true,
+                                child: Column(
+                                  children: [
+                                    const SizedBox(
+                                      height: 10,
+                                    ),
+                                    InkWell(
+                                      onTap: () {
+                                        controller.selectedPaymentMethod.value = controller.paymentModel.value.mercadoPago!.name.toString();
+                                      },
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                          border: Border.all(
+                                              color: controller.selectedPaymentMethod.value == controller.paymentModel.value.mercadoPago!.name.toString()
+                                                  ? themeChange.getThem()
+                                                      ? AppColors.darkModePrimary
+                                                      : AppColors.primary
+                                                  : AppColors.textFieldBorder,
+                                              width: 1),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                height: 40,
+                                                width: 80,
+                                                decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(8.0),
+                                                  child: Image.asset('assets/images/mercadopago.png'),
+                                                ),
+                                              ),
+                                              const SizedBox(
+                                                width: 10,
+                                              ),
+                                              Expanded(
+                                                child: Text(
+                                                  controller.paymentModel.value.mercadoPago!.name.toString(),
+                                                  style: GoogleFonts.poppins(),
+                                                ),
+                                              ),
+                                              Radio(
+                                                value: controller.paymentModel.value.mercadoPago!.name.toString(),
+                                                groupValue: controller.selectedPaymentMethod.value,
+                                                activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                onChanged: (value) {
+                                                  controller.selectedPaymentMethod.value = controller.paymentModel.value.mercadoPago!.name.toString();
+                                                },
+                                              )
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Visibility(
+                                visible: controller.paymentModel.value.flutterWave!.enable == true,
+                                child: Column(
+                                  children: [
+                                    const SizedBox(
+                                      height: 10,
+                                    ),
+                                    InkWell(
+                                      onTap: () {
+                                        controller.selectedPaymentMethod.value = controller.paymentModel.value.flutterWave!.name.toString();
+                                      },
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                          border: Border.all(
+                                              color: controller.selectedPaymentMethod.value == controller.paymentModel.value.flutterWave!.name.toString()
+                                                  ? themeChange.getThem()
+                                                      ? AppColors.darkModePrimary
+                                                      : AppColors.primary
+                                                  : AppColors.textFieldBorder,
+                                              width: 1),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                height: 40,
+                                                width: 80,
+                                                decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(8.0),
+                                                  child: Image.asset('assets/images/flutterwave.png'),
+                                                ),
+                                              ),
+                                              const SizedBox(
+                                                width: 10,
+                                              ),
+                                              Expanded(
+                                                child: Text(
+                                                  controller.paymentModel.value.flutterWave!.name.toString(),
+                                                  style: GoogleFonts.poppins(),
+                                                ),
+                                              ),
+                                              Radio(
+                                                value: controller.paymentModel.value.flutterWave!.name.toString(),
+                                                groupValue: controller.selectedPaymentMethod.value,
+                                                activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                onChanged: (value) {
+                                                  controller.selectedPaymentMethod.value = controller.paymentModel.value.flutterWave!.name.toString();
+                                                },
+                                              )
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Visibility(
+                                visible: controller.paymentModel.value.payfast!.enable == true,
+                                child: Column(
+                                  children: [
+                                    const SizedBox(
+                                      height: 10,
+                                    ),
+                                    InkWell(
+                                      onTap: () {
+                                        controller.selectedPaymentMethod.value = controller.paymentModel.value.payfast!.name.toString();
+                                      },
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                          border: Border.all(
+                                              color: controller.selectedPaymentMethod.value == controller.paymentModel.value.payfast!.name.toString()
+                                                  ? themeChange.getThem()
+                                                      ? AppColors.darkModePrimary
+                                                      : AppColors.primary
+                                                  : AppColors.textFieldBorder,
+                                              width: 1),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                height: 40,
+                                                width: 80,
+                                                decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(8.0),
+                                                  child: Image.asset('assets/images/payfast.png'),
+                                                ),
+                                              ),
+                                              const SizedBox(
+                                                width: 10,
+                                              ),
+                                              Expanded(
+                                                child: Text(
+                                                  controller.paymentModel.value.payfast!.name.toString(),
+                                                  style: GoogleFonts.poppins(),
+                                                ),
+                                              ),
+                                              Radio(
+                                                value: controller.paymentModel.value.payfast!.name.toString(),
+                                                groupValue: controller.selectedPaymentMethod.value,
+                                                activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                onChanged: (value) {
+                                                  controller.selectedPaymentMethod.value = controller.paymentModel.value.payfast!.name.toString();
+                                                },
+                                              )
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Visibility(
+                                visible: controller.paymentModel.value.paytm!.enable == true,
+                                child: Column(
+                                  children: [
+                                    const SizedBox(
+                                      height: 10,
+                                    ),
+                                    InkWell(
+                                      onTap: () {
+                                        controller.selectedPaymentMethod.value = controller.paymentModel.value.paytm!.name.toString();
+                                      },
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                          border: Border.all(
+                                              color: controller.selectedPaymentMethod.value == controller.paymentModel.value.paytm!.name.toString()
+                                                  ? themeChange.getThem()
+                                                      ? AppColors.darkModePrimary
+                                                      : AppColors.primary
+                                                  : AppColors.textFieldBorder,
+                                              width: 1),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                height: 40,
+                                                width: 80,
+                                                decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(8.0),
+                                                  child: Image.asset('assets/images/paytam.png'),
+                                                ),
+                                              ),
+                                              const SizedBox(
+                                                width: 10,
+                                              ),
+                                              Expanded(
+                                                child: Text(
+                                                  controller.paymentModel.value.paytm!.name.toString(),
+                                                  style: GoogleFonts.poppins(),
+                                                ),
+                                              ),
+                                              Radio(
+                                                value: controller.paymentModel.value.paytm!.name.toString(),
+                                                groupValue: controller.selectedPaymentMethod.value,
+                                                activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                onChanged: (value) {
+                                                  controller.selectedPaymentMethod.value = controller.paymentModel.value.paytm!.name.toString();
+                                                },
+                                              )
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Visibility(
+                                visible: controller.paymentModel.value.razorpay!.enable == true,
+                                child: Column(
+                                  children: [
+                                    const SizedBox(
+                                      height: 10,
+                                    ),
+                                    InkWell(
+                                      onTap: () {
+                                        controller.selectedPaymentMethod.value = controller.paymentModel.value.razorpay!.name.toString();
+                                      },
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                          border: Border.all(
+                                              color: controller.selectedPaymentMethod.value == controller.paymentModel.value.razorpay!.name.toString()
+                                                  ? themeChange.getThem()
+                                                      ? AppColors.darkModePrimary
+                                                      : AppColors.primary
+                                                  : AppColors.textFieldBorder,
+                                              width: 1),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                height: 40,
+                                                width: 80,
+                                                decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(8.0),
+                                                  child: Image.asset('assets/images/razorpay.png'),
+                                                ),
+                                              ),
+                                              const SizedBox(
+                                                width: 10,
+                                              ),
+                                              Expanded(
+                                                child: Text(
+                                                  controller.paymentModel.value.razorpay!.name.toString(),
+                                                  style: GoogleFonts.poppins(),
+                                                ),
+                                              ),
+                                              Radio(
+                                                value: controller.paymentModel.value.razorpay!.name.toString(),
+                                                groupValue: controller.selectedPaymentMethod.value,
+                                                activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                onChanged: (value) {
+                                                  controller.selectedPaymentMethod.value = controller.paymentModel.value.razorpay!.name.toString();
+                                                },
+                                              )
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              controller.paymentModel.value.midtrans != null && controller.paymentModel.value.midtrans!.enable == true
+                                  ? Column(
+                                      children: [
+                                        const SizedBox(
+                                          height: 10,
+                                        ),
+                                        InkWell(
+                                          onTap: () {
+                                            controller.selectedPaymentMethod.value = controller.paymentModel.value.midtrans!.name.toString();
+                                          },
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                              border: Border.all(
+                                                  color: controller.selectedPaymentMethod.value == controller.paymentModel.value.midtrans!.name.toString()
+                                                      ? themeChange.getThem()
+                                                          ? AppColors.darkModePrimary
+                                                          : AppColors.primary
+                                                      : AppColors.textFieldBorder,
+                                                  width: 1),
+                                            ),
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                              child: Row(
+                                                children: [
+                                                  Container(
+                                                    height: 40,
+                                                    width: 80,
+                                                    decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                    child: Padding(
+                                                      padding: const EdgeInsets.all(8.0),
+                                                      child: Image.asset('assets/images/midtrans.png'),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(
+                                                    width: 10,
+                                                  ),
+                                                  Expanded(
+                                                    child: Text(
+                                                      controller.paymentModel.value.midtrans!.name.toString(),
+                                                      style: GoogleFonts.poppins(),
+                                                    ),
+                                                  ),
+                                                  Radio(
+                                                    value: controller.paymentModel.value.midtrans!.name.toString(),
+                                                    groupValue: controller.selectedPaymentMethod.value,
+                                                    activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                    onChanged: (value) {
+                                                      controller.selectedPaymentMethod.value = controller.paymentModel.value.midtrans!.name.toString();
+                                                    },
+                                                  )
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : const SizedBox(),
+                              controller.paymentModel.value.xendit != null && controller.paymentModel.value.xendit!.enable == true
+                                  ? Column(
+                                      children: [
+                                        const SizedBox(
+                                          height: 10,
+                                        ),
+                                        InkWell(
+                                          onTap: () {
+                                            controller.selectedPaymentMethod.value = controller.paymentModel.value.xendit!.name.toString();
+                                          },
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                              border: Border.all(
+                                                  color: controller.selectedPaymentMethod.value == controller.paymentModel.value.xendit!.name.toString()
+                                                      ? themeChange.getThem()
+                                                          ? AppColors.darkModePrimary
+                                                          : AppColors.primary
+                                                      : AppColors.textFieldBorder,
+                                                  width: 1),
+                                            ),
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                              child: Row(
+                                                children: [
+                                                  Container(
+                                                    height: 40,
+                                                    width: 80,
+                                                    decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                    child: Padding(
+                                                      padding: const EdgeInsets.all(8.0),
+                                                      child: Image.asset('assets/images/xendit.png'),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(
+                                                    width: 10,
+                                                  ),
+                                                  Expanded(
+                                                    child: Text(
+                                                      controller.paymentModel.value.xendit!.name.toString(),
+                                                      style: GoogleFonts.poppins(),
+                                                    ),
+                                                  ),
+                                                  Radio(
+                                                    value: controller.paymentModel.value.xendit!.name.toString(),
+                                                    groupValue: controller.selectedPaymentMethod.value,
+                                                    activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                    onChanged: (value) {
+                                                      controller.selectedPaymentMethod.value = controller.paymentModel.value.xendit!.name.toString();
+                                                    },
+                                                  )
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : const SizedBox(),
+                              controller.paymentModel.value.orangePay != null && controller.paymentModel.value.orangePay!.enable == true
+                                  ? Column(
+                                      children: [
+                                        const SizedBox(
+                                          height: 10,
+                                        ),
+                                        InkWell(
+                                          onTap: () {
+                                            controller.selectedPaymentMethod.value = controller.paymentModel.value.orangePay!.name.toString();
+                                          },
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                              border: Border.all(
+                                                  color: controller.selectedPaymentMethod.value == controller.paymentModel.value.orangePay!.name.toString()
+                                                      ? themeChange.getThem()
+                                                          ? AppColors.darkModePrimary
+                                                          : AppColors.primary
+                                                      : AppColors.textFieldBorder,
+                                                  width: 1),
+                                            ),
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                              child: Row(
+                                                children: [
+                                                  Container(
+                                                    height: 40,
+                                                    width: 80,
+                                                    decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                    child: Padding(
+                                                      padding: const EdgeInsets.all(8.0),
+                                                      child: Image.asset('assets/images/orange_money.png'),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(
+                                                    width: 10,
+                                                  ),
+                                                  Expanded(
+                                                    child: Text(
+                                                      controller.paymentModel.value.orangePay!.name.toString(),
+                                                      style: GoogleFonts.poppins(),
+                                                    ),
+                                                  ),
+                                                  Radio(
+                                                    value: controller.paymentModel.value.orangePay!.name.toString(),
+                                                    groupValue: controller.selectedPaymentMethod.value,
+                                                    activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                    onChanged: (value) {
+                                                      controller.selectedPaymentMethod.value = controller.paymentModel.value.orangePay!.name.toString();
+                                                    },
+                                                  )
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : const SizedBox(),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(
+                        height: 10,
+                      ),
+                      ButtonThem.buildButton(
+                        context,
+                        title: "Pay",
+                        onPress: () async {
+                          Get.back();
+                        },
+                      ),
+                      const SizedBox(
+                        height: 10,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          );
+        });
+  }
+
+  someOneTakingDialog(BuildContext context, HomeController controller) {
+    return showModalBottomSheet(
+        backgroundColor: Theme.of(context).colorScheme.background,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.only(topRight: Radius.circular(15), topLeft: Radius.circular(15))),
+        context: context,
+        isScrollControlled: true,
+        isDismissible: false,
+        builder: (context) {
+          final themeChange = Provider.of<DarkThemeProvider>(context);
+          return StatefulBuilder(builder: (context, setState) {
+            return Obx(
+              () => Container(
+                constraints: BoxConstraints(maxHeight: Responsive.height(90, context)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          "Someone else taking this ride?",
+                          style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          "Choose a contact and share a code to conform that ride.",
+                          style: GoogleFonts.poppins(),
+                        ),
+                        const SizedBox(
+                          height: 10,
+                        ),
+                        InkWell(
+                          onTap: () {
+                            controller.selectedTakingRide.value = ContactModel(fullName: "Myself", contactNumber: "");
+                          },
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: const BorderRadius.all(Radius.circular(10)),
+                              border: Border.all(
+                                  color: controller.selectedTakingRide.value.fullName == "Myself"
+                                      ? themeChange.getThem()
+                                          ? AppColors.darkModePrimary
+                                          : AppColors.primary
+                                      : AppColors.textFieldBorder,
+                                  width: 1),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                              child: Row(
+                                children: [
+                                  const Padding(
+                                    padding: EdgeInsets.all(8.0),
+                                    child: Icon(Icons.person, color: Colors.black),
+                                  ),
+                                  const SizedBox(
+                                    width: 10,
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      "Myself",
+                                      style: GoogleFonts.poppins(),
+                                    ),
+                                  ),
+                                  Radio(
+                                    value: "Myself",
+                                    groupValue: controller.selectedTakingRide.value.fullName,
+                                    activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                    onChanged: (value) {
+                                      controller.selectedTakingRide.value = ContactModel(fullName: "Myself", contactNumber: "");
+                                    },
+                                  )
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        ListView.builder(
+                          itemCount: controller.contactList.length,
+                          shrinkWrap: true,
+                          itemBuilder: (context, index) {
+                            ContactModel contactModel = controller.contactList[index];
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 5),
+                              child: InkWell(
+                                onTap: () {
+                                  controller.selectedTakingRide.value = contactModel;
+                                },
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                    border: Border.all(
+                                        color: controller.selectedTakingRide.value.fullName == contactModel.fullName
+                                            ? themeChange.getThem()
+                                                ? AppColors.darkModePrimary
+                                                : AppColors.primary
+                                            : AppColors.textFieldBorder,
+                                        width: 1),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                    child: Row(
+                                      children: [
+                                        const Padding(
+                                          padding: EdgeInsets.all(8.0),
+                                          child: Icon(Icons.person, color: Colors.black),
+                                        ),
+                                        const SizedBox(
+                                          width: 10,
+                                        ),
+                                        Expanded(
+                                          child: Text(
+                                            contactModel.fullName.toString(),
+                                            style: GoogleFonts.poppins(),
+                                          ),
+                                        ),
+                                        Radio(
+                                          value: contactModel.fullName.toString(),
+                                          groupValue: controller.selectedTakingRide.value.fullName,
+                                          activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                          onChanged: (value) {
+                                            controller.selectedTakingRide.value = contactModel;
+                                          },
+                                        )
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(
+                          height: 10,
+                        ),
+                        InkWell(
+                          onTap: () async {
+                            try {
+                              final FlutterNativeContactPicker contactPicker = FlutterNativeContactPicker();
+                              Contact? contact = await contactPicker.selectContact();
+                              ContactModel contactModel = ContactModel();
+                              contactModel.fullName = contact!.fullName ?? "";
+                              contactModel.contactNumber = contact.selectedPhoneNumber;
+
+                              if (!controller.contactList.contains(contactModel)) {
+                                controller.contactList.add(contactModel);
+                                controller.setContact();
+                              }
+                            } catch (e) {
+                              rethrow;
+                            }
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                            child: Row(
+                              children: [
+                                const Padding(
+                                  padding: EdgeInsets.all(8.0),
+                                  child: Icon(Icons.contacts, color: Colors.black),
+                                ),
+                                const SizedBox(
+                                  width: 10,
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    "Choose another contact",
+                                    style: GoogleFonts.poppins(),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(
+                          height: 10,
+                        ),
+                        ButtonThem.buildButton(
+                          context,
+                          title: "Book for ${controller.selectedTakingRide.value.fullName}",
+                          onPress: () async {
+                            Get.back();
+                          },
+                        ),
+                        const SizedBox(
+                          height: 10,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          });
+        });
+  }
+
+  ariPortDialog(BuildContext context, HomeController controller, bool isSource) {
+    return showModalBottomSheet(
+        backgroundColor: Theme.of(context).colorScheme.background,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.only(topRight: Radius.circular(15), topLeft: Radius.circular(15))),
+        context: context,
+        isScrollControlled: true,
+        isDismissible: true,
+        builder: (context) {
+          final themeChange = Provider.of<DarkThemeProvider>(context);
+
+          return StatefulBuilder(builder: (context, setState) {
+            return Container(
+              constraints: BoxConstraints(maxHeight: Responsive.height(90, context)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Do you want to travel for AirPort?",
+                        style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        "Choose a single AirPort",
+                        style: GoogleFonts.poppins(),
+                      ),
+                      const SizedBox(
+                        height: 10,
+                      ),
+                      ListView.builder(
+                        itemCount: Constant.airaPortList!.length,
+                        shrinkWrap: true,
+                        itemBuilder: (context, index) {
+                          AriPortModel airPortModel = Constant.airaPortList![index];
+                          return Obx(
+                            () => Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 5),
+                              child: InkWell(
+                                onTap: () {
+                                  controller.selectedAirPort.value = airPortModel;
+                                },
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                    border: Border.all(
+                                        color: controller.selectedAirPort.value.id == airPortModel.id
+                                            ? themeChange.getThem()
+                                                ? AppColors.darkModePrimary
+                                                : AppColors.primary
+                                            : AppColors.textFieldBorder,
+                                        width: 1),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                    child: Row(
+                                      children: [
+                                        const Padding(
+                                          padding: EdgeInsets.all(8.0),
+                                          child: Icon(Icons.airplanemode_active, color: Colors.black),
+                                        ),
+                                        const SizedBox(
+                                          width: 10,
+                                        ),
+                                        Expanded(
+                                          child: Text(
+                                            airPortModel.airportName.toString(),
+                                            style: GoogleFonts.poppins(),
+                                          ),
+                                        ),
+                                        Radio(
+                                          value: airPortModel.id.toString(),
+                                          groupValue: controller.selectedAirPort.value.id,
+                                          activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                          onChanged: (value) {
+                                            controller.selectedAirPort.value = airPortModel;
+                                          },
+                                        )
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(
+                        height: 10,
+                      ),
+                      ButtonThem.buildButton(
+                        context,
+                        title: "Book",
+                        onPress: () async {
+                          if (controller.selectedAirPort.value.id != null) {
+                            if (isSource) {
+                              controller.sourceLocationController.value.text = controller.selectedAirPort.value.airportName.toString();
+                              controller.sourceLocationLAtLng.value = LocationLatLng(
+                                  latitude: double.parse(controller.selectedAirPort.value.airportLat.toString()),
+                                  longitude: double.parse(controller.selectedAirPort.value.airportLng.toString()));
+                              controller.calculateAmount();
+                            } else {
+                              controller.destinationLocationController.value.text = controller.selectedAirPort.value.airportName.toString();
+                              controller.destinationLocationLAtLng.value = LocationLatLng(
+                                  latitude: double.parse(controller.selectedAirPort.value.airportLat.toString()),
+                                  longitude: double.parse(controller.selectedAirPort.value.airportLng.toString()));
+                              controller.calculateAmount();
+                            }
+                            Get.back();
+                          } else {
+                            ShowToastDialog.showToast("Please select one airport");
+                          }
+                        },
+                      ),
+                      const SizedBox(
+                        height: 10,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          });
+        });
+  }
+
+  showAlertDialog(BuildContext context) {
+    // set up the button
+    Widget okButton = TextButton(
+      child: const Text("OK"),
+      onPressed: () {
+        Get.back();
+      },
+    );
+
+    // set up the AlertDialog
+    AlertDialog alert = AlertDialog(
+      title: const Text("Warning"),
+      content: const Text("You are not able book new ride please complete previous ride payment"),
+      actions: [
+        okButton,
+      ],
+    );
+    // show the dialog
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return alert;
+      },
+    );
+  }
+
+// warningDailog() {
+//   return Dialog(
+//     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)), //this right here
+//     child: SizedBox(
+//       height: 300.0,
+//       width: 300.0,
+//       child: Column(
+//         mainAxisAlignment: MainAxisAlignment.center,
+//         children: <Widget>[
+//           const Padding(
+//             padding: EdgeInsets.all(15.0),
+//             child: Text(
+//               'Warning!',
+//               style: TextStyle(color: Colors.red),
+//             ),
+//           ),
+//           const Padding(
+//             padding: EdgeInsets.all(15.0),
+//             child: Text(
+//               'You are not able book new ride please complete previous ride payment',
+//               style: TextStyle(color: Colors.red),
+//             ),
+//           ),
+//           const Padding(padding: EdgeInsets.only(top: 50.0)),
+//           TextButton(
+//               onPressed: () {
+//                 Get.back();
+//               },
+//               child: const Text(
+//                 'Ok',
+//                 style: TextStyle(color: Colors.purple, fontSize: 18.0),
+//               ))
+//         ],
+//       ),
+//     ),
+//   );
+// }
+
+  /// Build saved address card for carousel
+  static Widget _buildSavedAddressCard(
+    BuildContext context,
+    DarkThemeProvider themeChange,
+    HomeController controller,
+    FavoriteLocationModel address,
+    IconData icon,
+    Color iconColor,
+  ) {
+    return Container(
+      width: 120,
+      margin: const EdgeInsets.only(right: 12),
+      child: InkWell(
+        onTap: () {
+          controller.selectSavedAddress(address, isSource: true);
+        },
+        child: Card(
+          elevation: 2,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: iconColor, size: 28),
+                const SizedBox(height: 8),
+                Text(
+                  address.name ?? '',
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  address.address ?? '',
+                  style: GoogleFonts.poppins(
+                    fontSize: 10,
+                    color: Colors.grey[600],
+                  ),
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Build "Manage Addresses" card
+  static Widget _buildManageAddressesCard(
+    BuildContext context,
+    DarkThemeProvider themeChange,
+  ) {
+    return Container(
+      width: 120,
+      margin: const EdgeInsets.only(right: 12),
+      child: InkWell(
+        onTap: () {
+          Get.to(() => const SavedAddressesScreen());
+        },
+        child: Card(
+          elevation: 2,
+          color: AppColors.primary.withOpacity(0.1),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: AppColors.primary, width: 2),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.add_location, color: AppColors.primary, size: 28),
+                const SizedBox(height: 8),
+                Text(
+                  'Manage'.tr,
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                    color: AppColors.primary,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Addresses'.tr,
+                  style: GoogleFonts.poppins(
+                    fontSize: 10,
+                    color: AppColors.primary.withOpacity(0.7),
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Build upcoming scheduled ride card
+  static Widget _buildUpcomingRideCard(
+    BuildContext context,
+    DarkThemeProvider themeChange,
+    HomeController controller,
+    ScheduledRideModel ride,
+  ) {
+    DateTime? scheduledDate;
+    if (ride.scheduledTime != null) {
+      try {
+        scheduledDate = DateTime.parse(ride.scheduledTime!);
+      } catch (e) {
+        scheduledDate = null;
+      }
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      elevation: 1,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      child: ListTile(
+        leading: Icon(Icons.schedule, color: AppColors.primary),
+        title: Text(
+          scheduledDate != null
+              ? DateFormat('MMM dd, hh:mm a').format(scheduledDate)
+              : 'Scheduled Ride'.tr,
+          style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          '${ride.pickupLocation ?? ''} → ${ride.dropoffLocation ?? ''}',
+          style: GoogleFonts.poppins(fontSize: 12, color: Colors.grey[600]),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
+        onTap: () {
+          Get.to(() => const ScheduledRidesScreen());
+        },
+      ),
+    );
+  }
+}
