@@ -5,7 +5,6 @@ import 'package:driver/model/driver_user_model.dart';
 import 'package:driver/model/order_model.dart';
 import 'package:driver/model/user_model.dart';
 import 'package:driver/model/service_model.dart';
-import 'package:driver/model/withdraw_model.dart';
 import 'package:driver/model/intercity_order_model.dart';
 import 'package:driver/model/sos_model.dart';
 import 'package:driver/model/order/driverId_accept_reject.dart';
@@ -255,11 +254,26 @@ class ApiRepository {
     }
   }
 
-  /// Start a ride
-  Future<bool> startRide(String orderId) async {
+  /// Mark driver as arrived at pickup
+  Future<bool> arriveOrder(String orderId) async {
     try {
       final response = await _api.post(
-        '/orders/$orderId/start',
+        '/mobile/driver/orders/$orderId/arrive',
+        requireAuth: true,
+      );
+      return response.success;
+    } catch (e) {
+      log('❌ [ApiRepository] Error marking driver as arrived: $e');
+      return false;
+    }
+  }
+
+  /// Start a ride
+  Future<bool> startRide(String orderId, {String? otp}) async {
+    try {
+      final response = await _api.post(
+        '/mobile/driver/orders/$orderId/start',
+        body: otp != null ? {'otp': otp} : null,
         requireAuth: true,
       );
       return response.success;
@@ -273,7 +287,7 @@ class ApiRepository {
   Future<bool> completeRide(String orderId) async {
     try {
       final response = await _api.post(
-        '/orders/$orderId/complete',
+        '/mobile/driver/orders/$orderId/complete',
         requireAuth: true,
       );
       return response.success;
@@ -359,11 +373,32 @@ class ApiRepository {
     }
   }
 
-  /// Get customer details
+  // Cache for customer data to avoid repeated API calls
+  final Map<String, UserModel> _customerCache = {};
+  final Map<String, DateTime> _customerCacheTime = {};
+  static const Duration _customerCacheExpiry = Duration(minutes: 5); // Cache for 5 minutes
+
+  /// Get customer details (with caching to avoid repeated calls)
   Future<UserModel?> getCustomer(String customerId) async {
     try {
+      // Ensure customerId is a string (handle int conversion)
+      final customerIdStr = customerId.toString();
+      
+      // Check cache first
+      if (_customerCache.containsKey(customerIdStr)) {
+        final cacheTime = _customerCacheTime[customerIdStr];
+        if (cacheTime != null && DateTime.now().difference(cacheTime) < _customerCacheExpiry) {
+          log('✅ [ApiRepository] Returning cached customer: $customerIdStr');
+          return _customerCache[customerIdStr];
+        } else {
+          // Cache expired, remove it
+          _customerCache.remove(customerIdStr);
+          _customerCacheTime.remove(customerIdStr);
+        }
+      }
+      
       final response = await _api.get<Map<String, dynamic>>(
-        '/customers/$customerId',
+        '/customers/$customerIdStr',
         requireAuth: true,
         parser: (data) {
           if (data is Map && data['data'] != null) {
@@ -374,12 +409,29 @@ class ApiRepository {
       );
       
       if (response.success && response.data != null) {
-        return UserModel.fromJson(response.data!);
+        final customer = UserModel.fromJson(response.data!);
+        // Cache the result
+        if (customer != null) {
+          _customerCache[customerIdStr] = customer;
+          _customerCacheTime[customerIdStr] = DateTime.now();
+        }
+        return customer;
       }
       return null;
     } catch (e) {
       log('❌ [ApiRepository] Error getting customer: $e');
       return null;
+    }
+  }
+  
+  /// Clear customer cache (useful when customer data might have changed)
+  void clearCustomerCache([String? customerId]) {
+    if (customerId != null) {
+      _customerCache.remove(customerId);
+      _customerCacheTime.remove(customerId);
+    } else {
+      _customerCache.clear();
+      _customerCacheTime.clear();
     }
   }
 
@@ -547,7 +599,7 @@ class ApiRepository {
   }
 
   /// Send a chat message
-  Future<bool> sendChatMessage({
+  Future<Map<String, dynamic>?> sendChatMessage({
     required String orderId,
     required String message,
     required int senderId,
@@ -556,7 +608,7 @@ class ApiRepository {
     String? mediaUrl,
   }) async {
     try {
-      final response = await _api.post(
+      final response = await _api.post<Map<String, dynamic>>(
         '/orders/$orderId/messages',
         body: {
           'message': message,
@@ -566,11 +618,20 @@ class ApiRepository {
           if (mediaUrl != null) 'media_url': mediaUrl,
         },
         requireAuth: true,
+        parser: (data) {
+          if (data is Map && data['data'] != null) {
+            return data['data'] as Map<String, dynamic>;
+          }
+          return data as Map<String, dynamic>;
+        },
       );
-      return response.success;
+      if (response.success && response.data != null) {
+        return response.data;
+      }
+      return null;
     } catch (e) {
       log('❌ [ApiRepository] Error sending message: $e');
-      return false;
+      return null;
     }
   }
 
@@ -846,11 +907,11 @@ class ApiRepository {
     return updateLocation(latitude: latitude, longitude: longitude);
   }
 
-  /// Get review by order ID
+  /// Get review by order ID (for driver)
   Future<Map<String, dynamic>?> getReviewByOrderId(String orderId) async {
     try {
       final response = await _api.get<Map<String, dynamic>>(
-        '/orders/$orderId/review',
+        '/mobile/driver/orders/$orderId/review', // Use driver-specific route
         requireAuth: true,
         parser: (data) {
           if (data is Map && data['data'] != null) {
@@ -982,26 +1043,41 @@ class ApiRepository {
   }
 
   /// Get driver rules
-  Future<Map<String, dynamic>?> getDriverRules() async {
+  Future<List<Map<String, dynamic>>> getDriverRules() async {
     try {
-      final response = await _api.get<Map<String, dynamic>>(
+      final response = await _api.get<List>(
         '/driver-rules',
         requireAuth: false,
         parser: (data) {
           if (data is Map && data['data'] != null) {
-            return data['data'] as Map<String, dynamic>;
+            // If data is a list, return it
+            if (data['data'] is List) {
+              return data['data'] as List;
+            }
+            // If data is a map, wrap it in a list
+            if (data['data'] is Map) {
+              return [data['data'] as Map<String, dynamic>];
+            }
           }
-          return data as Map<String, dynamic>;
+          // If data is already a list, return it
+          if (data is List) {
+            return data;
+          }
+          // If data is a map, wrap it in a list
+          if (data is Map) {
+            return [data as Map<String, dynamic>];
+          }
+          return [];
         },
       );
       
       if (response.success && response.data != null) {
-        return response.data!;
+        return response.data!.cast<Map<String, dynamic>>();
       }
-      return null;
+      return [];
     } catch (e) {
       log('❌ [ApiRepository] Error getting driver rules: $e');
-      return null;
+      return [];
     }
   }
 

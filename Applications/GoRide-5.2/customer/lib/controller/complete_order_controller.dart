@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:customer/constant/constant.dart';
 import 'package:customer/model/driver_user_model.dart';
 import 'package:customer/model/order_model.dart';
@@ -8,12 +9,64 @@ class CompleteOrderController extends GetxController {
   final ApiRepository _api = ApiRepository();
   
   RxBool isLoading = true.obs;
+  Timer? _orderPollingTimer;
 
   @override
   void onInit() {
-    // TODO: implement onInit
     getArgument();
     super.onInit();
+  }
+
+  @override
+  void onClose() {
+    _orderPollingTimer?.cancel();
+    super.onClose();
+  }
+
+  /// Poll order updates to keep status current (only if order is not completed)
+  void _startOrderPolling(String orderId) {
+    _orderPollingTimer?.cancel();
+    // Use longer interval (10 seconds) to reduce API calls and page reloads
+    _orderPollingTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
+      // Stop polling if order is completed
+      if (orderModel.value.status == Constant.rideComplete || 
+          orderModel.value.status == 'Ride Completed') {
+        _orderPollingTimer?.cancel();
+        return;
+      }
+      
+      try {
+        final updatedOrder = await _api.getOrderById(orderId);
+        if (updatedOrder != null) {
+          // Only update status, preserve all other data from original order
+          final currentOrder = orderModel.value;
+          final oldStatus = currentOrder.status;
+          
+          // Update only status and payment status
+          orderModel.value.status = updatedOrder.status ?? currentOrder.status;
+          orderModel.value.paymentStatus = updatedOrder.paymentStatus ?? currentOrder.paymentStatus;
+          
+          // Only update fields if they're actually different and not null/empty
+          if (updatedOrder.finalRate != null && 
+              updatedOrder.finalRate!.isNotEmpty && 
+              updatedOrder.finalRate != '0.0' &&
+              updatedOrder.finalRate != currentOrder.finalRate) {
+            orderModel.value.finalRate = updatedOrder.finalRate;
+          }
+          
+          // Recalculate amounts only if status changed
+          if (oldStatus != orderModel.value.status) {
+            calculateAmount();
+          }
+          
+          update();
+        }
+      } catch (e) {
+        print('⚠️ [CompleteOrderController] Error polling order: $e');
+        // Stop polling on error to avoid continuous failures
+        _orderPollingTimer?.cancel();
+      }
+    });
   }
 
   getDriver() async {
@@ -149,8 +202,17 @@ class CompleteOrderController extends GetxController {
 
   getArgument() async {
     dynamic argumentData = Get.arguments;
-    if (argumentData != null) {
-      orderModel.value = argumentData['orderModel'];
+    if (argumentData != null && argumentData['orderModel'] != null) {
+      final passedOrder = argumentData['orderModel'] as OrderModel;
+      orderModel.value = passedOrder;
+
+      // Validate that order has required data
+      if (orderModel.value.id == null || orderModel.value.id!.isEmpty) {
+        print('⚠️ [CompleteOrderController] Order ID is missing');
+        isLoading.value = false;
+        update();
+        return;
+      }
 
       if (orderModel.value.coupon != null) {
         if (orderModel.value.coupon?.code != null) {
@@ -161,7 +223,19 @@ class CompleteOrderController extends GetxController {
           }
         }
       }
+      
+      // Only start polling if order is not completed (to avoid unnecessary API calls)
+      final isCompleted = orderModel.value.status == Constant.rideComplete || 
+                          orderModel.value.status == 'Ride Completed';
+      
+      if (!isCompleted && orderModel.value.id != null && orderModel.value.id!.isNotEmpty) {
+        // Start polling with longer interval (10 seconds) to reduce API calls
+        _startOrderPolling(orderModel.value.id!);
+      }
+    } else {
+      print('⚠️ [CompleteOrderController] No orderModel in arguments');
     }
+    
     await getDriver();
     calculateAmount();
     isLoading.value = false;

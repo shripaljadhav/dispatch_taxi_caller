@@ -77,10 +77,14 @@ class Constant {
   static int totalHoldingCharges = 0;
 
   static const String ridePlaced = "Ride Placed";
+  static const String driverAccepted = "Driver Accepted";
+  static const String driverArrived = "Driver Arrived";
   static const String rideActive = "Ride Active";
   static const String rideInProgress = "Ride InProgress";
+  static const String rideStarted = "Ride Started";
   static const String rideComplete = "Ride Completed";
-  static const String rideCanceled = "Ride Canceled";
+  static const String rideCanceled = "Ride Cancelled"; // Backend uses "Ride Cancelled"
+  static const String rideRejected = "Ride Rejected";
   static const String rideHold = "Ride Hold";
   static const String rideHoldAccepted = "Ride Hold Accepted";
 
@@ -109,11 +113,44 @@ class Constant {
   }
 
   static String localizationDescription(List<LanguageDescription>? name) {
-    if (name!.firstWhere((element) => element.type == Constant.getLanguage().code).description!.isNotEmpty) {
-      return name.firstWhere((element) => element.type == Constant.getLanguage().code).description!;
-    } else {
-      return name.firstWhere((element) => element.type == "en").description.toString();
+    if (name == null || name.isEmpty) {
+      return '';
     }
+    
+    try {
+      // Try to find description in current language
+      final currentLangDesc = name.firstWhere(
+        (element) => element.type == Constant.getLanguage().code,
+        orElse: () => LanguageDescription(),
+      );
+      
+      if (currentLangDesc.description != null && currentLangDesc.description!.isNotEmpty) {
+        return currentLangDesc.description!;
+      }
+    } catch (e) {
+      // Fall through to English
+    }
+    
+    try {
+      // Fallback to English
+      final enDesc = name.firstWhere(
+        (element) => element.type == "en",
+        orElse: () => LanguageDescription(),
+      );
+      
+      if (enDesc.description != null && enDesc.description!.isNotEmpty) {
+        return enDesc.description!;
+      }
+    } catch (e) {
+      // Fall through to first available
+    }
+    
+    // Last resort: return first available description
+    if (name.isNotEmpty && name.first.description != null && name.first.description!.isNotEmpty) {
+      return name.first.description!;
+    }
+    
+    return '';
   }
 
   static String localizationTitle(List<LanguageTitle>? name) {
@@ -322,9 +359,27 @@ class Constant {
   }
 
   static LanguageModel getLanguage() {
-    final String user = Preferences.getString(Preferences.languageCodeKey);
-    Map<String, dynamic> userMap = jsonDecode(user);
-    return LanguageModel.fromJson(userMap);
+    try {
+      final String user = Preferences.getString(Preferences.languageCodeKey);
+      if (user.isEmpty) {
+        // Return default language (English) if no preference is set
+        return LanguageModel(code: 'en', name: 'English', id: null);
+      }
+      
+      // Try to parse JSON
+      try {
+        Map<String, dynamic> userMap = jsonDecode(user);
+        return LanguageModel.fromJson(userMap);
+      } catch (e) {
+        // If JSON parsing fails, return default language
+        debugPrint('⚠️ [Constant] Failed to parse language preference: $e');
+        return LanguageModel(code: 'en', name: 'English', id: null);
+      }
+    } catch (e) {
+      // If any error occurs, return default language
+      debugPrint('⚠️ [Constant] Error getting language: $e');
+      return LanguageModel(code: 'en', name: 'English', id: null);
+    }
   }
 
   static String getReferralCode() {

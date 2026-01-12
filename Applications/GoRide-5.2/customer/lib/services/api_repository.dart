@@ -11,6 +11,7 @@ import 'package:customer/model/order_model.dart';
 import 'package:customer/model/payment_model.dart';
 import 'package:customer/model/referral_model.dart';
 import 'package:customer/model/service_model.dart';
+import 'package:customer/model/api/service_api_model.dart';
 import 'package:customer/model/sos_model.dart';
 import 'package:customer/model/user_model.dart';
 import 'package:customer/model/zone_model.dart';
@@ -97,9 +98,12 @@ class ApiRepository {
   /// Update user profile
   Future<bool> updateProfile(Map<String, dynamic> data) async {
     try {
+      // Convert DateTime objects to ISO8601 strings for JSON encoding
+      final sanitizedData = _sanitizeDataForJson(data);
+      
       final response = await _api.put(
         '/mobile/customer/profile',
-        body: data,
+        body: sanitizedData,
         requireAuth: true,
       );
       return response.success;
@@ -107,6 +111,30 @@ class ApiRepository {
       log('❌ [ApiRepository] Error updating profile: $e');
       return false;
     }
+  }
+
+  /// Helper method to convert DateTime objects to ISO8601 strings recursively
+  Map<String, dynamic> _sanitizeDataForJson(Map<String, dynamic> data) {
+    final Map<String, dynamic> sanitized = {};
+    data.forEach((key, value) {
+      if (value is DateTime) {
+        sanitized[key] = value.toIso8601String();
+      } else if (value is Map) {
+        sanitized[key] = _sanitizeDataForJson(Map<String, dynamic>.from(value));
+      } else if (value is List) {
+        sanitized[key] = value.map((item) {
+          if (item is DateTime) {
+            return item.toIso8601String();
+          } else if (item is Map) {
+            return _sanitizeDataForJson(Map<String, dynamic>.from(item));
+          }
+          return item;
+        }).toList();
+      } else {
+        sanitized[key] = value;
+      }
+    });
+    return sanitized;
   }
 
   /// Create wallet transaction
@@ -518,7 +546,7 @@ class ApiRepository {
   }
 
   /// Send a chat message
-  Future<bool> sendChatMessage({
+  Future<Map<String, dynamic>?> sendChatMessage({
     required String orderId,
     required String message,
     required int senderId,
@@ -527,7 +555,7 @@ class ApiRepository {
     String? mediaUrl,
   }) async {
     try {
-      final response = await _api.post(
+      final response = await _api.post<Map<String, dynamic>>(
         '/orders/$orderId/messages',
         body: {
           'message': message,
@@ -537,11 +565,20 @@ class ApiRepository {
           if (mediaUrl != null) 'media_url': mediaUrl,
         },
         requireAuth: true,
+        parser: (data) {
+          if (data is Map && data['data'] != null) {
+            return data['data'] as Map<String, dynamic>;
+          }
+          return data as Map<String, dynamic>;
+        },
       );
-      return response.success;
+      if (response.success && response.data != null) {
+        return response.data;
+      }
+      return null;
     } catch (e) {
       log('❌ [ApiRepository] Error sending message: $e');
-      return false;
+      return null;
     }
   }
 
@@ -586,8 +623,18 @@ class ApiRepository {
       );
 
       if (response.success && response.data != null) {
+        // Use ServiceApiModel to properly parse API response, then convert to ServiceModel
         return response.data!
-            .map((json) => ServiceModel.fromJson(json as Map<String, dynamic>))
+            .map((json) {
+              try {
+                final apiModel = ServiceApiModel.fromJson(json as Map<String, dynamic>);
+                return apiModel.toServiceModel();
+              } catch (e) {
+                log('⚠️ [ApiRepository] Error parsing service, trying direct conversion: $e');
+                // Fallback to direct conversion
+                return ServiceModel.fromJson(json as Map<String, dynamic>);
+              }
+            })
             .toList();
       }
       return [];
@@ -1138,19 +1185,15 @@ class ApiRepository {
   /// Get review by order ID
   Future<ReviewModel?> getReviewByOrderId(String orderId) async {
     try {
-      final response = await _api.get<Map<String, dynamic>>(
-        '/reviews',
-        queryParams: {'order_id': orderId},
+      final response = await _api.get<Map<String, dynamic>?>(
+        '/mobile/orders/$orderId/review',
         requireAuth: true,
         parser: (data) {
           if (data is Map && data['data'] != null) {
-            // If data is a list, get first item
-            if (data['data'] is List && (data['data'] as List).isNotEmpty) {
-              return (data['data'] as List).first as Map<String, dynamic>;
-            }
             return data['data'] as Map<String, dynamic>;
           }
-          return data as Map<String, dynamic>;
+          // Return null if no data
+          return null;
         },
       );
 

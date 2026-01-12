@@ -61,27 +61,57 @@ class DriverProfileController extends GetxController {
         return;
       }
 
-      final response = await _apiService.get<DriverUserModel?>(
-        '/drivers/$driverId',
+      // Try mobile endpoint first, fallback to drivers endpoint if needed
+      var response = await _apiService.get<Map<String, dynamic>>(
+        '/mobile/driver/profile',
         requireAuth: true,
-        parser: (data) {
-          // Use DriverApiModel to parse and convert
-          try {
-            final apiModel = DriverApiModel.fromJson(data as Map<String, dynamic>);
-            return apiModel.toDriverUserModel();
-          } catch (e) {
-            log('Error parsing driver profile: $e');
-            return null;
-          }
-        },
+        parser: (data) => data as Map<String, dynamic>,
       );
 
+      // If mobile endpoint doesn't have reviews data, try the full driver endpoint
       if (response.success && response.data != null) {
-        driverProfile.value = response.data;
-        // Sync isOnlineStatus with driverProfile
-        isOnlineStatus.value = response.data?.isOnline == true;
-        debugPrint('✅ [DriverProfileController] Driver profile loaded: ${response.data?.fullName}');
-        debugPrint('🔵 [DriverProfileController] isOnlineStatus synced: ${isOnlineStatus.value}');
+        final mobileData = response.data!;
+        // Check if reviewsCount/reviewsSum are missing
+        if (!mobileData.containsKey('reviewsCount') && 
+            !mobileData.containsKey('reviewsCount') &&
+            !mobileData.containsKey('reviews_count') &&
+            !mobileData.containsKey('reviews_sum')) {
+          // Fetch from full driver endpoint to get reviews data
+          final driverResponse = await _apiService.get<DriverUserModel?>(
+            '/drivers/$driverId',
+            requireAuth: true,
+            parser: (data) {
+              try {
+                final apiModel = DriverApiModel.fromJson(data as Map<String, dynamic>);
+                return apiModel.toDriverUserModel();
+              } catch (e) {
+                return null;
+              }
+            },
+          );
+          
+          if (driverResponse.success && driverResponse.data != null) {
+            // Merge reviews data from full endpoint into mobile endpoint data
+            final fullDriver = driverResponse.data!;
+            mobileData['reviewsCount'] = fullDriver.reviewsCount;
+            mobileData['reviewsSum'] = fullDriver.reviewsSum;
+          }
+        }
+        
+        try {
+          final driverModel = DriverUserModel.fromJson(mobileData);
+          driverProfile.value = driverModel;
+          // Sync isOnlineStatus with driverProfile
+          isOnlineStatus.value = driverModel.isOnline == true;
+          debugPrint('✅ [DriverProfileController] Driver profile loaded: ${driverModel.fullName}');
+          debugPrint('🔵 [DriverProfileController] Rating: ${driverModel.reviewsCount != null && driverModel.reviewsCount != "0" ? (double.tryParse(driverModel.reviewsSum ?? "0")! / double.tryParse(driverModel.reviewsCount ?? "1")!) : "N/A"}');
+          debugPrint('🔵 [DriverProfileController] isOnlineStatus synced: ${isOnlineStatus.value}');
+        } catch (e) {
+          log('Error parsing driver profile: $e');
+          debugPrint('⚠️ [DriverProfileController] Failed to parse profile: $e');
+          driverProfile.value = null;
+          isOnlineStatus.value = false;
+        }
       } else {
         debugPrint('⚠️ [DriverProfileController] Failed to load profile: ${response.message}');
         driverProfile.value = null;

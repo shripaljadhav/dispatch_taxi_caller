@@ -9,7 +9,7 @@ class BannerModel {
   BannerModel.fromJson(Map<String, dynamic> json) {
     image = json['image'];
     enable = json['enable'];
-    id = json['id'];
+    id = json['id']?.toString(); // Convert int to String
     position = json['position'];
   }
 

@@ -120,8 +120,49 @@ class InformationScreen extends StatelessWidget {
                             DriverUserModel userModel = controller.userModel.value;
                             userModel.fullName = controller.fullNameController.value.text.trim();
                             userModel.email = controller.emailController.value.text.trim();
-                            userModel.countryCode = controller.countryCode.value;
-                            userModel.phoneNumber = controller.phoneNumberController.value.text.trim();
+                            
+                            // Ensure country code is correct (should be like +91, not +919)
+                            String countryCode = controller.countryCode.value.trim();
+                            if (!countryCode.startsWith('+')) {
+                              countryCode = '+$countryCode';
+                            }
+                            // Normalize country code - ensure it's a valid 1-3 digit code
+                            if (countryCode.length > 4) {
+                              // If country code is too long (e.g., +919), extract only the first 1-3 digits
+                              final match = RegExp(r'^\+(\d{1,3})').firstMatch(countryCode);
+                              if (match != null) {
+                                countryCode = '+${match.group(1)}';
+                              }
+                            }
+                            userModel.countryCode = countryCode;
+                            
+                            // Strip country code from phone number if present
+                            String phoneNumber = controller.phoneNumberController.value.text.trim();
+                            // Remove any spaces, dashes, or parentheses
+                            phoneNumber = phoneNumber.replaceAll(RegExp(r'[\s\-\(\)]'), '');
+                            
+                            // If phone number starts with country code, remove it
+                            if (phoneNumber.startsWith(countryCode)) {
+                              phoneNumber = phoneNumber.substring(countryCode.length);
+                            } else if (phoneNumber.startsWith('+')) {
+                              // If phone number starts with + but not the selected country code, try to extract
+                              // Common country codes (try longest first to avoid partial matches)
+                              final commonCodes = ['+91', '+1', '+44', '+86', '+81', '+82', '+7', '+20', '+27', '+30', '+31', '+32', '+33', '+34', '+36', '+39', '+40', '+41', '+43', '+45', '+46', '+47', '+48', '+49', '+51', '+52', '+53', '+54', '+55', '+56', '+57', '+58', '+60', '+61', '+62', '+63', '+64', '+65', '+66', '+84', '+90', '+92', '+93', '+94', '+95', '+98'];
+                              bool found = false;
+                              for (final code in commonCodes.reversed) {
+                                if (phoneNumber.startsWith(code)) {
+                                  phoneNumber = phoneNumber.substring(code.length);
+                                  found = true;
+                                  break;
+                                }
+                              }
+                              if (!found) {
+                                // Fallback: remove first 1-3 digits after +
+                                phoneNumber = phoneNumber.replaceFirst(RegExp(r'^\+\d{1,3}'), '');
+                              }
+                            }
+                            
+                            userModel.phoneNumber = phoneNumber;
                             userModel.documentVerification = false;
                             userModel.isOnline = false;
                             userModel.createdAt = DateTime.now();

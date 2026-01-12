@@ -1,9 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:driver/constant/constant.dart';
 import 'package:driver/model/user_model.dart';
-import 'package:driver/themes/app_colors.dart';
 import 'package:driver/services/api_repository.dart';
+import 'package:driver/themes/app_colors.dart';
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class UserView extends StatelessWidget {
@@ -13,8 +14,14 @@ class UserView extends StatelessWidget {
   final String? distanceType;
   final bool? isAcOrNonAc;
 
-  const UserView({super.key, this.userId, this.amount, this.distance, this.distanceType, this.isAcOrNonAc});
-  
+  UserView(
+      {super.key,
+      this.userId,
+      this.amount,
+      this.distance,
+      this.distanceType,
+      this.isAcOrNonAc});
+
   final ApiRepository _api = ApiRepository();
 
   @override
@@ -34,13 +41,15 @@ class UserView extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       ClipRRect(
-                        borderRadius: const BorderRadius.all(Radius.circular(10)),
+                        borderRadius:
+                            const BorderRadius.all(Radius.circular(10)),
                         child: CachedNetworkImage(
                           height: 50,
                           width: 50,
                           imageUrl: Constant.userPlaceHolder,
                           fit: BoxFit.cover,
-                          placeholder: (context, url) => Constant.loader(context),
+                          placeholder: (context, url) =>
+                              Constant.loader(context),
                           errorWidget: (context, url, error) => Image.network(
                               'https://firebasestorage.googleapis.com/v0/b/goride-1a752.appspot.com/o/placeholderImages%2Fuser-placeholder.jpeg?alt=media&token=34a73d67-ba1d-4fe4-a29f-271d3e3ca115'),
                         ),
@@ -52,11 +61,17 @@ class UserView extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text("Asynchronous user", style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+                            Text("Asynchronous user",
+                                style: GoogleFonts.poppins(
+                                    fontWeight: FontWeight.w600)),
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(Constant.amountShow(amount: amount.toString()), style: GoogleFonts.poppins(fontWeight: FontWeight.w500)),
+                                Text(
+                                    Constant.amountShow(
+                                        amount: amount.toString()),
+                                    style: GoogleFonts.poppins(
+                                        fontWeight: FontWeight.w500)),
                                 Row(
                                   children: [
                                     const Icon(
@@ -66,7 +81,9 @@ class UserView extends StatelessWidget {
                                     const SizedBox(
                                       width: 5,
                                     ),
-                                    Text("Ac", style: GoogleFonts.poppins(fontWeight: FontWeight.w500)),
+                                    Text("Ac",
+                                        style: GoogleFonts.poppins(
+                                            fontWeight: FontWeight.w500)),
                                   ],
                                 ),
                                 Row(
@@ -78,8 +95,10 @@ class UserView extends StatelessWidget {
                                     const SizedBox(
                                       width: 5,
                                     ),
-                                    Text("${(double.tryParse(distance ?? '0') ?? 0.0).toStringAsFixed(Constant.currencyModel!.decimalDigits!)} ${distanceType ?? ''}",
-                                        style: GoogleFonts.poppins(fontWeight: FontWeight.w500)),
+                                    Text(
+                                        "${(double.tryParse(distance ?? '0') ?? 0.0).toStringAsFixed(Constant.currencyModel!.decimalDigits!)} ${distanceType ?? ''}",
+                                        style: GoogleFonts.poppins(
+                                            fontWeight: FontWeight.w500)),
                                   ],
                                 ),
                                 Row(
@@ -92,7 +111,12 @@ class UserView extends StatelessWidget {
                                     const SizedBox(
                                       width: 5,
                                     ),
-                                    Text(Constant.calculateReview(reviewCount: "0.0", reviewSum: "0.0"), style: GoogleFonts.poppins(fontWeight: FontWeight.w500)),
+                                    Text(
+                                        Constant.calculateReview(
+                                            reviewCount: "0.0",
+                                            reviewSum: "0.0"),
+                                        style: GoogleFonts.poppins(
+                                            fontWeight: FontWeight.w500)),
                                   ],
                                 ),
                               ],
@@ -109,15 +133,7 @@ class UserView extends StatelessWidget {
                   children: [
                     ClipRRect(
                       borderRadius: const BorderRadius.all(Radius.circular(10)),
-                      child: CachedNetworkImage(
-                        height: 50,
-                        width: 50,
-                        imageUrl: driverModel.profilePic.toString(),
-                        fit: BoxFit.cover,
-                        placeholder: (context, url) => Constant.loader(context),
-                        errorWidget: (context, url, error) => Image.network(
-                            'https://firebasestorage.googleapis.com/v0/b/goride-1a752.appspot.com/o/placeholderImages%2Fuser-placeholder.jpeg?alt=media&token=34a73d67-ba1d-4fe4-a29f-271d3e3ca115'),
-                      ),
+                      child: _buildCustomerProfileImage(driverModel.profilePic),
                     ),
                     const SizedBox(
                       width: 10,
@@ -126,11 +142,18 @@ class UserView extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(driverModel.fullName.toString(), style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+                          Text(
+                              _getDisplayName(driverModel),
+                              style: GoogleFonts.poppins(
+                                  fontWeight: FontWeight.w600)),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                             children: [
-                              Text(Constant.amountShow(amount: amount.toString()), style: GoogleFonts.poppins(fontWeight: FontWeight.w500)),
+                              Text(
+                                  Constant.amountShow(
+                                      amount: amount.toString()),
+                                  style: GoogleFonts.poppins(
+                                      fontWeight: FontWeight.w500)),
                               isAcOrNonAc == null
                                   ? SizedBox()
                                   : Row(
@@ -142,7 +165,12 @@ class UserView extends StatelessWidget {
                                         const SizedBox(
                                           width: 5,
                                         ),
-                                        Text(isAcOrNonAc == true ? "AC" : "Non AC", style: GoogleFonts.poppins(fontWeight: FontWeight.w500)),
+                                        Text(
+                                            isAcOrNonAc == true
+                                                ? "AC"
+                                                : "Non AC",
+                                            style: GoogleFonts.poppins(
+                                                fontWeight: FontWeight.w500)),
                                       ],
                                     ),
                               Row(
@@ -154,8 +182,10 @@ class UserView extends StatelessWidget {
                                   const SizedBox(
                                     width: 5,
                                   ),
-                                  Text("${(double.tryParse(distance ?? '0') ?? 0.0).toStringAsFixed(Constant.currencyModel!.decimalDigits!)} ${distanceType ?? ''}",
-                                      style: GoogleFonts.poppins(fontWeight: FontWeight.w500)),
+                                  Text(
+                                      "${(double.tryParse(distance ?? '0') ?? 0.0).toStringAsFixed(Constant.currencyModel?.decimalDigits ?? 1)} ${distanceType ?? ''}",
+                                      style: GoogleFonts.poppins(
+                                          fontWeight: FontWeight.w500)),
                                 ],
                               ),
                               Row(
@@ -168,8 +198,12 @@ class UserView extends StatelessWidget {
                                   const SizedBox(
                                     width: 5,
                                   ),
-                                  Text(Constant.calculateReview(reviewCount: driverModel.reviewsCount, reviewSum: driverModel.reviewsSum),
-                                      style: GoogleFonts.poppins(fontWeight: FontWeight.w500)),
+                                  Text(
+                                      Constant.calculateReview(
+                                          reviewCount: driverModel.reviewsCount,
+                                          reviewSum: driverModel.reviewsSum),
+                                      style: GoogleFonts.poppins(
+                                          fontWeight: FontWeight.w500)),
                                 ],
                               ),
                             ],
@@ -184,5 +218,61 @@ class UserView extends StatelessWidget {
               return const Text('Error');
           }
         });
+  }
+  
+  /// Get display name for customer - prioritize fullName, fallback to phone number
+  String _getDisplayName(UserModel customer) {
+    // First try fullName
+    if (customer.fullName != null && customer.fullName!.trim().isNotEmpty) {
+      return customer.fullName!.trim();
+    }
+    
+    // Fallback to phone number if available
+    if (customer.phoneNumber != null && customer.phoneNumber!.trim().isNotEmpty) {
+      final countryCode = customer.countryCode ?? '';
+      return '$countryCode${customer.phoneNumber!.trim()}';
+    }
+    
+    // Last resort: show "Customer"
+    return 'Customer'.tr;
+  }
+
+  /// Build customer profile image with null handling
+  Widget _buildCustomerProfileImage(String? imageUrl) {
+    final url = imageUrl?.toString().trim();
+    if (url == null || url.isEmpty || url == 'null') {
+      return Image.network(
+        Constant.userPlaceHolder,
+        height: 50,
+        width: 50,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => Container(
+          height: 50,
+          width: 50,
+          color: Colors.grey[300],
+          child: const Icon(Icons.person, color: Colors.grey),
+        ),
+      );
+    }
+
+    return CachedNetworkImage(
+      height: 50,
+      width: 50,
+      imageUrl: url,
+      fit: BoxFit.cover,
+      placeholder: (context, url) => Constant.loader(context),
+      errorWidget: (context, url, error) => Image.network(
+        Constant.userPlaceHolder,
+        height: 50,
+        width: 50,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => Container(
+          height: 50,
+          width: 50,
+          color: Colors.grey[300],
+          child: const Icon(Icons.person, color: Colors.grey),
+        ),
+      ),
+    );
   }
 }

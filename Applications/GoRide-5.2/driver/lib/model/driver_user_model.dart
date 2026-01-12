@@ -104,6 +104,14 @@ class DriverUserModel {
 
   Map<String, dynamic> toJson() {
     final Map<String, dynamic> data = <String, dynamic>{};
+    // Backend expects snake_case for these fields
+    data['phone_number'] = phoneNumber;
+    data['country_code'] = countryCode;
+    data['full_name'] = fullName;
+    data['email'] = email;
+    data['profile_pic'] = profilePic;
+    data['fcm_token'] = fcmToken;
+    // Keep camelCase for other fields that might be used elsewhere
     data['phoneNumber'] = phoneNumber;
     data['loginType'] = loginType;
     data['countryCode'] = countryCode;

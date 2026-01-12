@@ -60,18 +60,30 @@ class CompleteOrderController extends GetxController {
     double acChargeValue = 0.0;
     double kmCharge = 0.0;
 
-    if (orderModel.value.driverId != null && orderModel.value.driverId!.isNotEmpty) {
-      nonAcChargeValue = double.tryParse(driverModel.value.vehicleInformation!.nonAcPerKmRate.toString()) ?? 0.0;
-      acChargeValue = double.tryParse(driverModel.value.vehicleInformation!.nonAcPerKmRate.toString()) ?? 0.0;
-      kmCharge = double.tryParse(driverModel.value.vehicleInformation!.perKmRate ?? '0.0') ?? 0.0;
-    } else {
-      nonAcChargeValue = double.tryParse(orderModel.value.service!.nonAcCharge.toString()) ?? 0.0;
-      acChargeValue = double.tryParse(orderModel.value.service!.acCharge.toString()) ?? 0.0;
+    if (orderModel.value.driverId != null && 
+        orderModel.value.driverId!.isNotEmpty &&
+        driverModel.value.vehicleInformation != null) {
+      nonAcChargeValue = double.tryParse(driverModel.value.vehicleInformation?.nonAcPerKmRate?.toString() ?? '0.0') ?? 0.0;
+      acChargeValue = double.tryParse(driverModel.value.vehicleInformation?.nonAcPerKmRate?.toString() ?? '0.0') ?? 0.0;
+      kmCharge = double.tryParse(driverModel.value.vehicleInformation?.perKmRate ?? '0.0') ?? 0.0;
+    } else if (orderModel.value.service != null) {
+      nonAcChargeValue = double.tryParse(orderModel.value.service!.nonAcCharge?.toString() ?? '0.0') ?? 0.0;
+      acChargeValue = double.tryParse(orderModel.value.service!.acCharge?.toString() ?? '0.0') ?? 0.0;
       kmCharge = double.tryParse(orderModel.value.service!.kmCharge ?? '0.0') ?? 0.0;
     }
 
-    totalChargeOfMinute.value = double.parse(durationValueInMinutes.toString()) * double.parse(orderModel.value.service!.perMinuteCharge.toString());
-    basicFareCharge.value = double.parse(orderModel.value.service!.basicFareCharge.toString());
+    // Check if service exists before accessing its properties
+    if (orderModel.value.service == null) {
+      print('⚠️ [CompleteOrderController] Service is null, cannot calculate amount');
+      amount.value = double.tryParse(orderModel.value.finalRate?.toString() ?? '0.0') ?? 0.0;
+      subTotal.value = amount.value;
+      total.value = amount.value;
+      return;
+    }
+
+    double perMinuteChargeValue = double.tryParse(orderModel.value.service!.perMinuteCharge?.toString() ?? '0.0') ?? 0.0;
+    totalChargeOfMinute.value = double.parse(durationValueInMinutes.toString()) * perMinuteChargeValue;
+    basicFareCharge.value = double.tryParse(orderModel.value.service!.basicFareCharge?.toString() ?? '0.0') ?? 0.0;
     holdingCharge.value = double.parse(orderModel.value.totalHoldingCharges.toString());
     if (distance <= double.parse(orderModel.value.service!.basicFare.toString())) {
       if (currentTime.isAfter(startNightTimeString) && currentTime.isBefore(endNightTimeString)) {
@@ -98,13 +110,32 @@ class CompleteOrderController extends GetxController {
       }
     }
 
-    if (orderModel.value.finalRate != null && orderModel.value.finalRate != '0.0') {
-      amount.value = double.parse(orderModel.value.finalRate.toString()) - basicFareCharge.value - totalChargeOfMinute.value - holdingCharge.value;
+    // If finalRate is provided, it's the TOTAL amount (including all charges)
+    if (orderModel.value.finalRate != null && 
+        orderModel.value.finalRate != '0.0' &&
+        orderModel.value.finalRate!.isNotEmpty) {
+      double finalRateValue = double.tryParse(orderModel.value.finalRate.toString()) ?? 0.0;
+      if (finalRateValue > 0) {
+        // finalRate is the TOTAL, so use it directly for subtotal
+        subTotal.value = finalRateValue;
+        // Calculate amount by subtracting charges from total
+        amount.value = finalRateValue - basicFareCharge.value - totalChargeOfMinute.value - holdingCharge.value;
+        // Ensure amount is not negative
+        if (amount.value < 0) {
+          amount.value = 0.0;
+        }
+      } else {
+        // If finalRate is 0 or invalid, use calculated amount
+        double nightChargeValue = double.tryParse(orderModel.value.service!.nightCharge?.toString() ?? '1.0') ?? 1.0;
+        amount.value = amount.value * nightChargeValue;
+        subTotal.value = amount.value + basicFareCharge.value + totalChargeOfMinute.value + holdingCharge.value;
+      }
     } else {
-      amount.value = amount.value * double.parse(orderModel.value.service!.nightCharge.toString());
+      // Use calculated amount
+      double nightChargeValue = double.tryParse(orderModel.value.service!.nightCharge?.toString() ?? '1.0') ?? 1.0;
+      amount.value = amount.value * nightChargeValue;
+      subTotal.value = amount.value + basicFareCharge.value + totalChargeOfMinute.value + holdingCharge.value;
     }
-
-    subTotal.value = amount.value + basicFareCharge.value + totalChargeOfMinute.value + holdingCharge.value;
 
     if (orderModel.value.taxList != null) {
       for (var element in orderModel.value.taxList!) {

@@ -8,6 +8,7 @@ import 'package:customer/model/user_model.dart';
 import 'package:customer/ui/chat_screen/chat_screen.dart';
 import 'package:customer/ui/intercityOrders/intercity_payment_order_screen.dart';
 import 'package:customer/ui/orders/payment_order_screen.dart';
+import 'package:customer/ui/orders/order_screen.dart';
 import 'package:customer/services/api_repository.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -63,33 +64,73 @@ class NotificationService {
       // }
     });
     FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) async {
-      log("::::::::::::onMessageOpenedApp:::::::::::::::::");
+      log("📱 [NotificationService] onMessageOpenedApp - User tapped notification");
+      log("📦 [NotificationService] Message data: ${message.data}");
+      
       if (message.notification != null) {
-        log(message.notification.toString());
-        if (message.data['type'] == "chat") {
+        log("📦 [NotificationService] Notification: ${message.notification.toString()}");
+        final type = message.data['type'] ?? message.data['Type'];
+        
+        if (type == "chat") {
+          log("💬 [NotificationService] Handling chat notification");
           final customer = await ApiRepository().getCurrentUser();
-          final driver = await ApiRepository().getDriver(message.data['driverId']);
-
-          Get.to(ChatScreens(
-            driverId: driver!.id,
-            customerId: customer!.id,
-            customerName: customer.fullName,
-            customerProfileImage: customer.profilePic,
-            driverName: driver.fullName,
-            driverProfileImage: driver.profilePic,
-            orderId: message.data['orderId'],
-            token: driver.fcmToken,
+          final driverId = message.data['driverId'] ?? message.data['driver_id'];
+          if (driverId != null) {
+            final driver = await ApiRepository().getDriver(driverId);
+            if (driver != null && customer != null) {
+              Get.to(() => ChatScreens(
+                driverId: driver.id,
+                customerId: customer.id,
+                customerName: customer.fullName,
+                customerProfileImage: customer.profilePic,
+                driverName: driver.fullName,
+                driverProfileImage: driver.profilePic,
+                orderId: message.data['orderId'] ?? message.data['order_id'],
+                token: driver.fcmToken,
+              ));
+            }
+          }
+        } else if (type == "driver_arrived" || type == "ride_started") {
+          log("🚗 [NotificationService] Handling driver_arrived/ride_started notification - navigating to OrderScreen");
+          final orderId = message.data['orderId'] ?? message.data['order_id'];
+          // Navigate to appropriate tab based on status
+          String? tabId;
+          if (type == "driver_arrived") {
+            tabId = 'arrived';
+          } else if (type == "ride_started") {
+            tabId = 'started';
+          }
+          Get.to(() => OrderScreen(
+            initialTabId: tabId,
+            orderIdToTrack: orderId?.toString(),
           ));
-        } else if (message.data['type'] == "city_order_complete") {
-          OrderModel? orderModel = await ApiRepository().getOrder(message.data['orderId']);
-          Get.to(const PaymentOrderScreen(), arguments: {
-            "orderModel": orderModel,
-          });
-        }else if (message.data['type'] == "intercity_order_complete") {
-          InterCityOrderModel? orderModel = await ApiRepository().getInterCityOrder(message.data['orderId']);
-          Get.to(const InterCityPaymentOrderScreen(), arguments: {
-            "orderModel": orderModel,
-          });
+        } else if (type == "city_order_complete") {
+          log("✅ [NotificationService] Handling city_order_complete notification - navigating to OrderScreen");
+          final orderId = message.data['orderId'] ?? message.data['order_id'];
+          // Navigate to completed tab
+          Get.to(() => OrderScreen(
+            initialTabId: 'completed',
+            orderIdToTrack: orderId?.toString(),
+          ));
+        } else if (type == "intercity_order_complete") {
+          log("✅ [NotificationService] Handling intercity_order_complete notification");
+          InterCityOrderModel? orderModel = await ApiRepository().getInterCityOrder(message.data['orderId'] ?? message.data['order_id']);
+          if (orderModel != null) {
+            Get.to(() => const InterCityPaymentOrderScreen(), arguments: {
+              "orderModel": orderModel,
+            });
+          } else {
+            // If order not found, navigate to OrderScreen
+            log("⚠️ [NotificationService] Intercity order not found, navigating to OrderScreen");
+            Get.to(() => const OrderScreen());
+          }
+        } else {
+          // For any other notification type related to orders, navigate to OrderScreen
+          log("📋 [NotificationService] Unknown notification type: $type, navigating to OrderScreen");
+          final orderId = message.data['orderId'] ?? message.data['order_id'];
+          Get.to(() => OrderScreen(
+            orderIdToTrack: orderId?.toString(),
+          ));
         }
       }
     });

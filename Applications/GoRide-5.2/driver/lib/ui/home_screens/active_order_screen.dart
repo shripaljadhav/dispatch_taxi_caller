@@ -5,16 +5,20 @@ import 'package:driver/constant/send_notification.dart';
 import 'dart:developer';
 import 'package:driver/constant/show_toast_dialog.dart';
 import 'package:driver/controller/active_order_controller.dart';
+import 'package:driver/controller/driver_profile_controller.dart';
+import 'package:driver/controller/earnings_controller.dart';
 import 'package:driver/model/driver_user_model.dart';
 import 'package:driver/model/order_model.dart';
 import 'package:driver/model/user_model.dart';
 import 'package:driver/themes/app_colors.dart';
 import 'package:driver/themes/button_them.dart';
 import 'package:driver/ui/chat_screen/chat_screen.dart';
-import 'package:driver/ui/home_screens/live_tracking_screen.dart';
+import 'package:driver/ui/home_screens/order_detail_screen.dart';
 import 'package:driver/utils/DarkThemeProvider.dart';
+import 'package:driver/utils/profile_image_helper.dart';
 import 'package:driver/services/api_repository.dart';
 import 'package:driver/services/api_service.dart';
+import 'package:driver/services/order_polling_service.dart';
 import 'package:driver/utils/order_stream_adapter.dart';
 import 'package:driver/utils/utils.dart';
 import 'package:driver/widget/location_view.dart';
@@ -25,39 +29,79 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:pin_code_fields/pin_code_fields.dart';
 import 'package:provider/provider.dart';
 
-class ActiveOrderScreen extends StatelessWidget {
+class ActiveOrderScreen extends StatefulWidget {
   const ActiveOrderScreen({Key? key}) : super(key: key);
-  
-  static final ApiRepository _api = ApiRepository();
-  
+
+  @override
+  State<ActiveOrderScreen> createState() => _ActiveOrderScreenState();
+}
+
+class _ActiveOrderScreenState extends State<ActiveOrderScreen> {
   final ApiRepository _api = ApiRepository();
-  
-  final ApiRepository _api = ApiRepository();
+  Stream<List<OrderModel>>? _ordersStream;
+  String? _driverId;
+  bool _isInitializing = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeStream();
+  }
+
+  Future<void> _initializeStream() async {
+    try {
+      final driverId = await ApiService.instance.getUserId();
+      if (driverId != null && driverId.isNotEmpty && mounted) {
+        setState(() {
+          _driverId = driverId;
+          // Create stream only once - OrderPollingService will return existing stream if already created
+          _ordersStream = OrderStreamAdapter.getOrdersStream(
+            driverId: driverId,
+            statuses: [
+              'Driver Accepted', // Backend sets this when driver accepts
+              'Driver Arrived', // Backend sets this when driver arrives
+              'Ride Started', // Backend sets this when ride starts
+              Constant.rideInProgress,
+              Constant.rideActive,
+              Constant.rideHoldAccepted,
+              Constant.rideHold,
+            ],
+            useApi: true,
+          );
+          _isInitializing = false;
+        });
+      } else if (mounted) {
+        setState(() {
+          _isInitializing = false;
+        });
+      }
+    } catch (e) {
+      log('❌ [ActiveOrderScreen] Error initializing stream: $e');
+      if (mounted) {
+        setState(() {
+          _isInitializing = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final themeChange = Provider.of<DarkThemeProvider>(context);
 
+    if (_isInitializing) {
+      return Constant.loader(context);
+    }
+
+    if (_driverId == null || _ordersStream == null) {
+      return Center(child: Text('Unable to load orders'.tr));
+    }
+
     return GetBuilder<ActiveOrderController>(
         init: ActiveOrderController(),
         builder: (controller) {
-          return FutureBuilder<String?>(
-            future: ApiService.instance.getUserId(),
-            builder: (context, userIdSnapshot) {
-              if (!userIdSnapshot.hasData || userIdSnapshot.data == null) {
-                return Constant.loader();
-              }
-              return StreamBuilder<List<OrderModel>>(
-                stream: OrderStreamAdapter.getOrdersStream(
-                  driverId: userIdSnapshot.data!,
-                  statuses: [
-                    Constant.rideInProgress,
-                    Constant.rideActive,
-                    Constant.rideHoldAccepted,
-                    Constant.rideHold,
-                  ],
-                  useApi: true,
-                ),
+          return StreamBuilder<List<OrderModel>>(
+                stream: _ordersStream,
             builder: (BuildContext context, AsyncSnapshot<List<OrderModel>> snapshot) {
               log('📊 [ActiveOrderScreen] Stream state: ${snapshot.connectionState}, hasData: ${snapshot.hasData}, hasError: ${snapshot.hasError}');
               
@@ -65,17 +109,57 @@ class ActiveOrderScreen extends StatelessWidget {
                 log('❌ [ActiveOrderScreen] Stream error: ${snapshot.error}');
                 return Text('Something went wrong'.tr);
               }
+              final orders = snapshot.data ?? [];
+              
+              // Build stats bar (always show, even during loading)
+              Widget statsBar = _buildStatsBar(context, orders.length);
+              
               if (snapshot.connectionState == ConnectionState.waiting) {
                 log('⏳ [ActiveOrderScreen] Waiting for data...');
-                return Constant.loader(context);
+                return Column(
+                  children: [
+                    statsBar,
+                    Expanded(
+                      child: Constant.loader(context),
+                    ),
+                  ],
+                );
               }
-              final orders = snapshot.data ?? [];
+              
               log('✅ [ActiveOrderScreen] Loaded ${orders.length} active orders');
+              if (orders.isNotEmpty) {
+                for (var order in orders) {
+                  log('   📦 Order ${order.id}: status="${order.status}", driverId="${order.driverId}"');
+                }
+              } else {
+                log('⚠️ [ActiveOrderScreen] No orders found. Driver ID: $_driverId');
+                log('⚠️ [ActiveOrderScreen] Looking for statuses: Driver Accepted, Driver Arrived, Ride Started, Ride InProgress, Ride Active');
+              }
+              
               return orders.isEmpty
-                  ? Center(
-                      child: Text("No active rides Found".tr),
+                  ? Column(
+                      children: [
+                        statsBar,
+                        Expanded(
+                          child: Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text("No active rides Found".tr),
+                                const SizedBox(height: 10),
+                                Text('Driver ID: $_driverId', style: const TextStyle(fontSize: 12)),
+                                Text('Statuses: Driver Accepted, Driver Arrived, Ride Started', style: const TextStyle(fontSize: 12)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     )
-                  : ListView.builder(
+                  : Column(
+                      children: [
+                        statsBar,
+                        Expanded(
+                          child: ListView.builder(
                       itemCount: orders.length,
                       scrollDirection: Axis.vertical,
                       shrinkWrap: true,
@@ -83,34 +167,8 @@ class ActiveOrderScreen extends StatelessWidget {
                         OrderModel orderModel = orders[index];
                         return InkWell(
                           onTap: () {
-                            if (Constant.mapType == "inappmap") {
-                              if (orderModel.status == Constant.rideActive || orderModel.status == Constant.rideInProgress) {
-                                Get.to(const LiveTrackingScreen(), arguments: {
-                                  "orderModel": orderModel,
-                                  "type": "orderModel",
-                                });
-                              }
-                            } else {
-                              if (orderModel.status == Constant.rideInProgress) {
-                                if (orderModel.destinationLocationLAtLng != null && 
-                                    orderModel.destinationLocationLAtLng!.latitude != null &&
-                                    orderModel.destinationLocationLAtLng!.longitude != null) {
-                                  Utils.redirectMap(
-                                      latitude: orderModel.destinationLocationLAtLng!.latitude!,
-                                      longLatitude: orderModel.destinationLocationLAtLng!.longitude!,
-                                      name: orderModel.destinationLocationName.toString());
-                                }
-                              } else {
-                                if (orderModel.sourceLocationLAtLng != null &&
-                                    orderModel.sourceLocationLAtLng!.latitude != null &&
-                                    orderModel.sourceLocationLAtLng!.longitude != null) {
-                                  Utils.redirectMap(
-                                      latitude: orderModel.sourceLocationLAtLng!.latitude!,
-                                      longLatitude: orderModel.sourceLocationLAtLng!.longitude!,
-                                      name: orderModel.destinationLocationName.toString());
-                                }
-                              }
-                            }
+                            // Navigate to order detail screen instead of map
+                            Get.to(() => OrderDetailScreen(orderModel: orderModel));
                           },
                           child: Padding(
                             padding: const EdgeInsets.all(8.0),
@@ -154,35 +212,104 @@ class ActiveOrderScreen extends StatelessWidget {
                                     Row(
                                       children: [
                                         Expanded(
-                                          child: orderModel.status == Constant.rideInProgress
+                                          child: (orderModel.status == Constant.rideInProgress || orderModel.status == Constant.rideStarted || orderModel.status == 'Ride Started')
                                               ? ButtonThem.buildBorderButton(
                                                   context,
                                                   title: "Complete Ride".tr,
                                                   btnHeight: 44,
                                                   iconVisibility: false,
                                                   onPress: () async {
-                                                    orderModel.status = Constant.rideComplete;
-
-                                                    await ActiveOrderScreen.ActiveOrderScreen._api.getCustomer(orderModel.userId.toString()).then((value) async {
-                                                      if (value != null) {
-                                                        if (value.fcmToken != null) {
-                                                          Map<String, dynamic> playLoad = <String, dynamic>{"type": "city_order_complete", "orderId": orderModel.id};
-
-                                                          await SendNotification.sendOneNotification(
-                                                              token: value.fcmToken.toString(),
-                                                              title: 'Ride complete!'.tr,
-                                                              body: 'Please complete your payment.'.tr,
-                                                              payload: playLoad);
+                                                    // Use proper API endpoint to complete ride
+                                                    ShowToastDialog.showLoader("Please wait...".tr);
+                                                    final success = await _api.completeRide(orderModel.id!);
+                                                    
+                                                    if (success) {
+                                                      ShowToastDialog.closeLoader();
+                                                      ShowToastDialog.showToast("Ride Complete successfully".tr);
+                                                      controller.homeController.selectedIndex.value = 3;
+                                                      
+                                                      // Force immediate refresh of order stream
+                                                      log('🔄 [ActiveOrderScreen] Forcing order stream refresh after ride completion...');
+                                                      try {
+                                                        final driverId = await ApiService.instance.getUserId();
+                                                        if (driverId != null) {
+                                                          await OrderPollingService.instance.forceRefresh(
+                                                            driverId: driverId,
+                                                            statuses: [
+                                                              Constant.driverAccepted,
+                                                              Constant.driverArrived,
+                                                              Constant.rideStarted,
+                                                              Constant.rideInProgress,
+                                                              Constant.rideActive,
+                                                              Constant.rideHoldAccepted,
+                                                              Constant.rideHold,
+                                                            ],
+                                                          );
+                                                          log('✅ [ActiveOrderScreen] Order stream refresh triggered after completion');
                                                         }
+                                                      } catch (e) {
+                                                        log('❌ [ActiveOrderScreen] Error forcing refresh: $e');
                                                       }
-                                                    });
-
-                                                    await ActiveOrderScreen.ActiveOrderScreen._api.updateOrder(orderModel.id!, orderModel.toJson()).then((value) {
-                                                      if (value == true) {
-                                                        ShowToastDialog.showToast("Ride Complete successfully".tr);
-                                                        controller.homeController.selectedIndex.value = 3;
-                                                      }
-                                                    });
+                                                    } else {
+                                                      ShowToastDialog.closeLoader();
+                                                      ShowToastDialog.showToast("Failed to complete ride".tr);
+                                                    }
+                                                  },
+                                                )
+                                              : orderModel.status == 'Driver Accepted'
+                                                  ? ButtonThem.buildButton(
+                                                      context,
+                                                      title: "Arrive at Pickup".tr,
+                                                      btnHeight: 44,
+                                                      onPress: () async {
+                                                        log('🚗 [ActiveOrderScreen] Arrive at Pickup clicked for order ${orderModel.id}');
+                                                        ShowToastDialog.showLoader("Please wait...".tr);
+                                                        final success = await _api.arriveOrder(orderModel.id!);
+                                                        
+                                                        if (success) {
+                                                          log('✅ [ActiveOrderScreen] Arrive order API call successful');
+                                                          ShowToastDialog.closeLoader();
+                                                          ShowToastDialog.showToast("Arrived at pickup location".tr);
+                                                          
+                                                          // Force immediate refresh of order stream
+                                                          // This ensures UI updates even if WebSocket message is delayed or not received
+                                                          log('🔄 [ActiveOrderScreen] Forcing immediate order stream refresh...');
+                                                          try {
+                                                            final driverId = await ApiService.instance.getUserId();
+                                                            if (driverId != null) {
+                                                              await OrderPollingService.instance.forceRefresh(
+                                                                driverId: driverId,
+                                                                statuses: [
+                                                                  Constant.driverAccepted,
+                                                                  Constant.driverArrived,
+                                                                  Constant.rideStarted,
+                                                                  Constant.rideInProgress,
+                                                                  Constant.rideActive,
+                                                                  Constant.rideHoldAccepted,
+                                                                  Constant.rideHold,
+                                                                ],
+                                                              );
+                                                              log('✅ [ActiveOrderScreen] Order stream refresh triggered');
+                                                            } else {
+                                                              log('⚠️ [ActiveOrderScreen] Driver ID not available for refresh');
+                                                            }
+                                                          } catch (e) {
+                                                            log('❌ [ActiveOrderScreen] Error forcing refresh: $e');
+                                                          }
+                                                        } else {
+                                                          log('❌ [ActiveOrderScreen] Arrive order API call failed');
+                                                          ShowToastDialog.closeLoader();
+                                                          ShowToastDialog.showToast("Failed to update arrival status".tr);
+                                                        }
+                                                      },
+                                                    )
+                                              : orderModel.status == 'Driver Arrived'
+                                                  ? ButtonThem.buildBorderButton(
+                                                      context,
+                                                      title: "Start Ride".tr,
+                                                      btnHeight: 44,
+                                                      onPress: () async {
+                                                        showDialog(context: context, builder: (BuildContext context) => otpDialog(context, controller, orderModel));
                                                   },
                                                 )
                                               : orderModel.status == Constant.rideHold || orderModel.status == Constant.rideHoldAccepted
@@ -191,7 +318,6 @@ class ActiveOrderScreen extends StatelessWidget {
                                                       context,
                                                       title: "Pickup Customer".tr,
                                                       btnHeight: 44,
-                                                      iconVisibility: false,
                                                       onPress: () async {
                                                         showDialog(context: context, builder: (BuildContext context) => otpDialog(context, controller, orderModel));
                                                       },
@@ -204,21 +330,21 @@ class ActiveOrderScreen extends StatelessWidget {
                                           children: [
                                             InkWell(
                                               onTap: () async {
-                                                UserModel? customer = await ActiveOrderScreen.ActiveOrderScreen._api.getCustomer(orderModel.userId.toString());
-                                                DriverUserModel? driver = await ActiveOrderScreen.ActiveOrderScreen._api.getCurrentDriver();
+                                                UserModel? customer = await _api.getCustomer(orderModel.userId.toString());
+                                                DriverUserModel? driver = await _api.getCurrentDriver();
 
                                                 if (driver == null || customer == null) {
                                                   ShowToastDialog.showToast("User information not available".tr);
                                                   return;
                                                 }
 
-                                                Get.to(ChatScreens(
+                                                Get.to(() => ChatScreens(
                                                   driverId: driver.id,
                                                   customerId: customer.id,
                                                   customerName: customer.fullName,
-                                                  customerProfileImage: customer.profilePic,
+                                                  customerProfileImage: ProfileImageHelper.normalize(customer.profilePic),
                                                   driverName: driver.fullName,
-                                                  driverProfileImage: driver.profilePic,
+                                                  driverProfileImage: ProfileImageHelper.normalize(driver.profilePic),
                                                   orderId: orderModel.id,
                                                   token: customer.fcmToken,
                                                 ));
@@ -236,7 +362,7 @@ class ActiveOrderScreen extends StatelessWidget {
                                             ),
                                             InkWell(
                                               onTap: () async {
-                                                UserModel? customer = await ActiveOrderScreen.ActiveOrderScreen._api.getCustomer(orderModel.userId.toString());
+                                                UserModel? customer = await _api.getCustomer(orderModel.userId.toString());
                                                 if (customer == null || customer.countryCode == null || customer.phoneNumber == null) {
                                                   ShowToastDialog.showToast("Customer phone number not available".tr);
                                                   return;
@@ -272,12 +398,11 @@ class ActiveOrderScreen extends StatelessWidget {
                                                   context,
                                                   title: "Reject".tr,
                                                   btnHeight: 45,
-                                                  iconVisibility: false,
                                                   onPress: () async {
                                                     ShowToastDialog.showLoader("Please wait...".tr);
                                                     orderModel.status = Constant.rideInProgress;
 
-                                                    await ActiveOrderScreen.ActiveOrderScreen._api.updateOrder(orderModel.id!, orderModel.toJson()).then((value) {
+                                                    await _api.updateOrder(orderModel.id!, orderModel.toJson()).then((value) {
                                                       if (value == true) {
                                                         ShowToastDialog.closeLoader();
                                                         ShowToastDialog.showToast("Ride hold request has been rejected.".tr);
@@ -299,13 +424,13 @@ class ActiveOrderScreen extends StatelessWidget {
                                                     orderModel.status = Constant.rideHoldAccepted;
                                                     orderModel.acceptHoldTime = DateTime.now();
 
-                                                    await ActiveOrderScreen.ActiveOrderScreen._api.updateOrder(orderModel.id!, orderModel.toJson()).then((value) {
+                                                    await _api.updateOrder(orderModel.id!, orderModel.toJson()).then((value) {
                                                       if (value == true) {
                                                         ShowToastDialog.closeLoader();
                                                         ShowToastDialog.showToast("Ride has been put on hold.".tr);
                                                       }
                                                     });
-                                                    await ActiveOrderScreen.ActiveOrderScreen._api.getCustomer(orderModel.userId.toString()).then((value) async {
+                                                    await _api.getCustomer(orderModel.userId.toString()).then((value) async {
                                                       if (value != null) {
                                                         await SendNotification.sendOneNotification(
                                                             token: value.fcmToken.toString(),
@@ -360,13 +485,13 @@ class ActiveOrderScreen extends StatelessWidget {
                                               orderModel.rideHoldTimeMinutes = rideHoldTimeInMinutes.toString();
                                               orderModel.totalHoldingCharges = totalHoldingCharges.toString();
 
-                                              await ActiveOrderScreen.ActiveOrderScreen._api.updateOrder(orderModel.id!, orderModel.toJson()).then((value) {
+                                              await _api.updateOrder(orderModel.id!, orderModel.toJson()).then((value) {
                                                 if (value == true) {
                                                   ShowToastDialog.closeLoader();
                                                   ShowToastDialog.showToast("Ride hold has ended".tr);
                                                 }
                                               });
-                                              await ActiveOrderScreen.ActiveOrderScreen._api.getCustomer(orderModel.userId.toString()).then((value) async {
+                                              await _api.getCustomer(orderModel.userId.toString()).then((value) async {
                                                 if (value != null) {
                                                   await SendNotification.sendOneNotification(
                                                       token: value.fcmToken.toString(), title: 'Ride Hold Ended'.tr, body: 'Driver has ended the ride hold.'.tr, payload: {});
@@ -381,24 +506,164 @@ class ActiveOrderScreen extends StatelessWidget {
                             ),
                           ),
                         );
-                      });
+                      }),
+                    ),
+                  ],
+                );
                 },
               );
-            },
-          );
-        });
+        },
+      );
+  }
+  
+  /// Build stats bar showing Earnings, Rating, Rides Today (Ola/Uber style)
+  Widget _buildStatsBar(BuildContext context, int activeRidesCount) {
+    return GetX<EarningsController>(
+      init: EarningsController(),
+      builder: (earningsController) {
+        // Load day earnings if not already loaded
+        if (earningsController.selectedPeriod.value != 'day' && !earningsController.isLoading.value) {
+          Future.microtask(() {
+            if (earningsController.selectedPeriod.value != 'day' && !earningsController.isLoading.value) {
+              earningsController.loadEarnings(period: 'day');
+            }
+          });
+        }
+        
+        final todayEarnings = earningsController.selectedPeriod.value == 'day'
+            ? earningsController.earningsData.value?.summary?.netEarnings ?? 0.0
+            : 0.0;
+        
+        return GetX<DriverProfileController>(
+          init: Get.put(DriverProfileController(), permanent: false),
+          builder: (profileController) {
+            // Load profile if not loaded
+            if (profileController.driverProfile.value == null && !profileController.isLoading.value) {
+              profileController.loadDriverProfile(showLoading: false);
+            }
+            
+            double rating = 0.0;
+            final driver = profileController.driverProfile.value;
+            if (driver != null) {
+              if (driver.reviewsCount != null && driver.reviewsCount != "0" && driver.reviewsCount != "0.0") {
+                final reviewsCount = double.tryParse(driver.reviewsCount ?? '0') ?? 0.0;
+                final reviewsSum = double.tryParse(driver.reviewsSum ?? '0') ?? 0.0;
+                if (reviewsCount > 0) {
+                  rating = reviewsSum / reviewsCount;
+                }
+              }
+            }
+            
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: AppColors.primary,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.1),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  // Today's Earnings
+                  Expanded(
+                    child: _buildStatItem(
+                      context,
+                      icon: Icons.attach_money,
+                      label: "Today's Earnings".tr,
+                      value: Constant.amountShow(amount: todayEarnings.toStringAsFixed(0)),
+                    ),
+                  ),
+                  Container(
+                    width: 1,
+                    height: 40,
+                    color: Colors.white.withOpacity(0.3),
+                  ),
+                  // Rating
+                  Expanded(
+                    child: _buildStatItem(
+                      context,
+                      icon: Icons.star,
+                      label: "Rating".tr,
+                      value: rating > 0 ? rating.toStringAsFixed(1) : '0.0',
+                    ),
+                  ),
+                  Container(
+                    width: 1,
+                    height: 40,
+                    color: Colors.white.withOpacity(0.3),
+                  ),
+                  // Active Rides
+                  Expanded(
+                    child: _buildStatItem(
+                      context,
+                      icon: Icons.directions_car,
+                      label: "Active Rides".tr,
+                      value: activeRidesCount.toString(),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+  
+  Widget _buildStatItem(BuildContext context, {required IconData icon, required String label, required String value}) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, color: Colors.white, size: 24),
+        const SizedBox(height: 6),
+        Text(
+          value,
+          style: GoogleFonts.poppins(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: GoogleFonts.poppins(
+            color: Colors.white.withOpacity(0.9),
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+          ),
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
   }
 
   otpDialog(BuildContext context, ActiveOrderController controller, OrderModel orderModel) {
-    return _OTPDialogWidget(orderModel: orderModel);
+    return _OTPDialogWidget(
+      orderModel: orderModel,
+      onRideStarted: () {
+        // Trigger rebuild of parent widget
+        if (mounted) {
+          setState(() {});
+        }
+      },
+    );
   }
 }
 
 // Separate StatefulWidget for OTP Dialog to properly manage TextEditingController
 class _OTPDialogWidget extends StatefulWidget {
   final OrderModel orderModel;
+  final VoidCallback? onRideStarted;
   
-  const _OTPDialogWidget({required this.orderModel});
+  const _OTPDialogWidget({required this.orderModel, this.onRideStarted});
 
   @override
   State<_OTPDialogWidget> createState() => _OTPDialogWidgetState();
@@ -406,6 +671,7 @@ class _OTPDialogWidget extends StatefulWidget {
 
 class _OTPDialogWidgetState extends State<_OTPDialogWidget> {
   late TextEditingController _otpTextController;
+  final ApiRepository _api = ApiRepository();
 
   @override
   void initState() {
@@ -415,7 +681,13 @@ class _OTPDialogWidgetState extends State<_OTPDialogWidget> {
 
   @override
   void dispose() {
-    _otpTextController.dispose();
+    // Safely dispose the controller
+    if (!_otpTextController.hasListeners) {
+      _otpTextController.dispose();
+    } else {
+      _otpTextController.removeListener(() {});
+      _otpTextController.dispose();
+    }
     super.dispose();
   }
 
@@ -438,7 +710,7 @@ class _OTPDialogWidgetState extends State<_OTPDialogWidget> {
             Padding(
               padding: const EdgeInsets.only(top: 20),
               child: PinCodeTextField(
-                length: 6,
+                length: 4,
                 appContext: context,
                 keyboardType: TextInputType.phone,
                 pinTheme: PinTheme(
@@ -464,27 +736,57 @@ class _OTPDialogWidgetState extends State<_OTPDialogWidget> {
               height: 10,
             ),
             ButtonThem.buildButton(context, title: "OTP verify".tr, onPress: () async {
-              if (widget.orderModel.otp.toString() == _otpTextController.text) {
-                Navigator.of(context).pop();
+              // Store OTP value before any navigation/dispose
+              final otpValue = _otpTextController.text;
+              
+              if (widget.orderModel.otp.toString() == otpValue) {
                 ShowToastDialog.showLoader("Please wait...".tr);
-                widget.orderModel.status = Constant.rideInProgress;
 
-                await ActiveOrderScreen.ActiveOrderScreen._api.getCustomer(widget.orderModel.userId.toString()).then((value) async {
-                  if (value != null) {
-                    await SendNotification.sendOneNotification(
-                        token: value.fcmToken.toString(),
-                        title: 'Ride Started'.tr,
-                        body: 'The ride has officially started. Please follow the designated route to the destination.'.tr,
-                        payload: {});
+                // Use proper API endpoint to start ride
+                final success = await _api.startRide(widget.orderModel.id!, otp: otpValue);
+                
+                if (success) {
+                  ShowToastDialog.closeLoader();
+                  ShowToastDialog.showToast("Ride started successfully".tr);
+                  
+                  // Force immediate refresh of order stream
+                  log('🔄 [ActiveOrderScreen] Forcing order stream refresh after ride start...');
+                  try {
+                    final driverId = await ApiService.instance.getUserId();
+                    if (driverId != null) {
+                      await OrderPollingService.instance.forceRefresh(
+                        driverId: driverId,
+                        statuses: [
+                          Constant.driverAccepted,
+                          Constant.driverArrived,
+                          Constant.rideStarted,
+                          Constant.rideInProgress,
+                          Constant.rideActive,
+                          Constant.rideHoldAccepted,
+                          Constant.rideHold,
+                        ],
+                      );
+                      log('✅ [ActiveOrderScreen] Order stream refresh triggered after ride start');
+                    }
+                  } catch (e) {
+                    log('❌ [ActiveOrderScreen] Error forcing refresh: $e');
                   }
-                });
-
-                await ActiveOrderScreen.ActiveOrderScreen._api.updateOrder(widget.orderModel.id!, widget.orderModel.toJson()).then((value) {
-                  if (value == true) {
-                    ShowToastDialog.closeLoader();
-                    ShowToastDialog.showToast("Customer pickup successfully".tr);
+                  
+                  // Refresh order data and update status
+                  final updatedOrder = await _api.getOrderById(widget.orderModel.id!);
+                  if (updatedOrder != null) {
+                    widget.orderModel.status = updatedOrder.status;
+                    // Notify parent widget to rebuild
+                    widget.onRideStarted?.call();
                   }
-                });
+                  // Close dialog after all operations complete
+                  if (mounted && Navigator.of(context).canPop()) {
+                    Navigator.of(context).pop();
+                  }
+                } else {
+                  ShowToastDialog.closeLoader();
+                  ShowToastDialog.showToast("Failed to start ride".tr);
+                }
               } else {
                 ShowToastDialog.showToast(
                   "OTP Invalid".tr,

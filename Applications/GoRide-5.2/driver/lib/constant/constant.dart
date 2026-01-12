@@ -79,10 +79,14 @@ class Constant {
   static CurrencyModel? currencyModel;
 
   static const String ridePlaced = "Ride Placed";
+  static const String driverAccepted = "Driver Accepted";
+  static const String driverArrived = "Driver Arrived";
   static const String rideActive = "Ride Active";
   static const String rideInProgress = "Ride InProgress";
+  static const String rideStarted = "Ride Started";
   static const String rideComplete = "Ride Completed";
-  static const String rideCanceled = "Ride Canceled";
+  static const String rideCanceled = "Ride Cancelled"; // Backend uses "Ride Cancelled"
+  static const String rideRejected = "Ride Rejected";
   static const String rideHold = "Ride Hold";
   static const String rideHoldAccepted = "Ride Hold Accepted";
 
@@ -153,10 +157,34 @@ class Constant {
   }
 
   static String localizationDescription(List<LanguageDescription>? name) {
-    if (name!.firstWhere((element) => element.type == Constant.getLanguage().code).description!.isNotEmpty) {
-      return name.firstWhere((element) => element.type == Constant.getLanguage().code).description!;
-    } else {
-      return name.firstWhere((element) => element.type == "en").description.toString();
+    if (name == null || name.isEmpty) {
+      return '';
+    }
+    try {
+      final currentLang = Constant.getLanguage().code ?? 'en';
+      final currentLangItem = name.firstWhere(
+        (element) => element.type == currentLang && element.description != null && element.description!.isNotEmpty,
+        orElse: () => LanguageDescription(),
+      );
+      if (currentLangItem.description != null && currentLangItem.description!.isNotEmpty) {
+        return currentLangItem.description!;
+      }
+      // Fallback to English
+      final englishItem = name.firstWhere(
+        (element) => element.type == 'en' && element.description != null && element.description!.isNotEmpty,
+        orElse: () => LanguageDescription(),
+      );
+      if (englishItem.description != null && englishItem.description!.isNotEmpty) {
+        return englishItem.description!;
+      }
+      // Final fallback: return first available description
+      final firstItem = name.firstWhere(
+        (element) => element.description != null && element.description!.isNotEmpty,
+        orElse: () => LanguageDescription(),
+      );
+      return firstItem.description ?? '';
+    } catch (e) {
+      return '';
     }
   }
 
@@ -345,11 +373,28 @@ class Constant {
   }
 
   static String calculateReview({required String? reviewCount, required String? reviewSum}) {
-    if (reviewCount == "0.0" && reviewSum == "0.0") {
+    // Handle null or empty values
+    if (reviewCount == null || reviewCount.isEmpty || reviewCount == "null" || reviewCount == "0.0") {
+      return "0.0";
+    }
+    if (reviewSum == null || reviewSum.isEmpty || reviewSum == "null" || reviewSum == "0.0") {
       return "0.0";
     }
 
-    return (double.parse(reviewSum.toString()) / double.parse(reviewCount.toString())).toStringAsFixed(Constant.currencyModel!.decimalDigits!);
+    try {
+      final count = double.tryParse(reviewCount) ?? 0.0;
+      final sum = double.tryParse(reviewSum) ?? 0.0;
+      
+      if (count <= 0) {
+        return "0.0";
+      }
+      
+      final rating = sum / count;
+      final decimalDigits = Constant.currencyModel?.decimalDigits ?? 1;
+      return rating.toStringAsFixed(decimalDigits);
+    } catch (e) {
+      return "0.0";
+    }
   }
 
   static String amountShow({required String? amount}) {
@@ -369,9 +414,17 @@ class Constant {
   }
 
   static LanguageModel getLanguage() {
-    final String user = Preferences.getString(Preferences.languageCodeKey);
-    Map<String, dynamic> userMap = jsonDecode(user);
-    return LanguageModel.fromJson(userMap);
+    try {
+      final String user = Preferences.getString(Preferences.languageCodeKey);
+      if (user.isEmpty) {
+        return LanguageModel(code: 'en', name: 'English', id: null);
+      }
+      Map<String, dynamic> userMap = jsonDecode(user);
+      return LanguageModel.fromJson(userMap);
+    } catch (e) {
+      // Return default English language if parsing fails
+      return LanguageModel(code: 'en', name: 'English', id: null);
+    }
   }
 
   Future<Url> uploadChatImageToFireStorage(File image) async {

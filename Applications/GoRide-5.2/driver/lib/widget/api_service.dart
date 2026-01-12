@@ -1,8 +1,12 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 
+import 'models.dart';
+
 class ApiService {
-  static const String baseUrl = 'https://drogenidesoftwares.com/dispatch/admin/api';
+  static const String baseUrl =
+      'https://drogenidesoftwares.com/dispatch/admin/api';
   static String? _authToken;
 
   static void setAuthToken(String token) {
@@ -148,5 +152,3 @@ class ApiException implements Exception {
   @override
   String toString() => message;
 }
-
-

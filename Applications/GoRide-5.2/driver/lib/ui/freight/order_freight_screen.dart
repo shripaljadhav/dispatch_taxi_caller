@@ -15,6 +15,7 @@ import 'package:driver/ui/review/review_screen.dart';
 import 'package:driver/utils/DarkThemeProvider.dart';
 import 'package:driver/services/api_repository.dart';
 import 'package:driver/services/api_service.dart';
+import 'package:driver/utils/profile_image_helper.dart';
 import 'package:driver/widget/location_view.dart';
 import 'package:driver/widget/user_view.dart';
 import 'package:flutter/material.dart';
@@ -188,13 +189,13 @@ class OrderFreightScreen extends StatelessWidget {
                                                         UserModel? customer = await _api.getCustomer(orderModel.userId.toString());
                                                         DriverUserModel? driver = await _api.getCurrentDriver();
 
-                                                        Get.to(ChatScreens(
+                                                        Get.to(() => ChatScreens(
                                                           driverId: driver!.id,
                                                           customerId: customer!.id,
                                                           customerName: customer.fullName,
-                                                          customerProfileImage: customer.profilePic,
+                                                          customerProfileImage: ProfileImageHelper.normalize(customer.profilePic),
                                                           driverName: driver.fullName,
-                                                          driverProfileImage: driver.profilePic,
+                                                          driverProfileImage: ProfileImageHelper.normalize(driver.profilePic),
                                                           orderId: orderModel.id,
                                                           token: customer.fcmToken,
                                                         ));
@@ -279,7 +280,7 @@ class OrderFreightScreen extends StatelessWidget {
                                                   await _api.createWalletTransaction(adminCommissionWallet.toJson()).then((value) async {
                                                     if (value == true) {
                                                       await _api.updateDriverWallet(
-                                                          -(double.parse(Constant.calculateAdminCommission(amount: (double.parse(orderModel.finalRate.toString()) - double.parse(couponAmount.toString())).toString(), adminCommission: orderModel.adminCommission))));
+                                                          -(double.parse(Constant.calculateAdminCommission(amount: (double.parse(orderModel.finalRate.toString()) - double.parse(couponAmount.toString())).toString(), adminCommission: orderModel.adminCommission).toString())));
                                                     }
                                                   });
 
@@ -315,6 +316,9 @@ class OrderFreightScreen extends StatelessWidget {
                             });
                   },
                 );
-        });
+                    },
+                  );
+        },
+      );
   }
 }

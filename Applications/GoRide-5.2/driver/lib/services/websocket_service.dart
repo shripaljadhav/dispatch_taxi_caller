@@ -69,7 +69,7 @@ class WebSocketService {
     _shouldReconnect = false;
     _reconnectTimer?.cancel();
     _pingTimer?.cancel();
-    _channel?.sink.close(1001); // goingAway close code
+    _channel?.sink.close(1000); // Normal closure (1000 is valid, 1001 is not)
     _channel = null;
     _messageController?.close();
     _messageController = null;
@@ -114,9 +114,9 @@ class WebSocketService {
       _channelSubscriptions[subscriptionKey] = StreamController<Map<String, dynamic>>.broadcast();
     }
     
-    // Send subscribe message
+    // Send subscribe message (server expects 'action' not 'type')
     _send({
-      'type': 'subscribe',
+      'action': 'subscribe',
       'channel': channel,
       if (eventName != null) 'event': eventName,
     });
@@ -136,7 +136,7 @@ class WebSocketService {
     log('[WebSocket] Unsubscribing from channel: $channel');
     
     _send({
-      'type': 'unsubscribe',
+      'action': 'unsubscribe',
       'channel': channel,
     });
     
@@ -223,7 +223,7 @@ class WebSocketService {
   void _startPingTimer() {
     _pingTimer?.cancel();
     _pingTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      _send({'type': 'ping'});
+      _send({'action': 'ping'});
     });
   }
   

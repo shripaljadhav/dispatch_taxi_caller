@@ -290,11 +290,11 @@ class AcceptedOrders extends StatelessWidget {
                                                   ),
                                                 ),
                                               );
+                                                }
+                                              default:
+                                                return Text('Error'.tr);
                                             }
-                                          default:
-                                            return Text('Error'.tr);
-                                        }
-                                      });
+                                          });
                                         },
                                       ),
                                   const SizedBox(
@@ -313,9 +313,12 @@ class AcceptedOrders extends StatelessWidget {
                           ),
                         );
                       });
+                },
+              );
             },
           );
-        });
+        },
+      );
   }
 
 }

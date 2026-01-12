@@ -16,6 +16,7 @@ import 'package:customer/services/api_repository.dart';
 import 'package:customer/services/api_repository.dart';
 import 'package:customer/services/single_order_polling_service.dart';
 import 'package:customer/ui/orders/live_tracking_screen.dart';
+import 'package:customer/ui/dashboard_screen.dart';
 import 'package:customer/widget/location_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -43,7 +44,24 @@ class OrderDetailsScreen extends StatelessWidget {
               title: Text("Ride Details".tr),
               leading: InkWell(
                   onTap: () {
-                    Get.back();
+                    // Check if driver is assigned - if yes, go to dashboard, not back to searching screen
+                    final orderModel = controller.orderModel.value;
+                    final hasDriver = (orderModel.driverId != null && orderModel.driverId!.isNotEmpty) ||
+                                     (orderModel.acceptedDriverId != null && orderModel.acceptedDriverId!.isNotEmpty);
+                    final isActive = orderModel.status == 'Driver Accepted' ||
+                                     orderModel.status == 'Driver Arrived' ||
+                                     orderModel.status == 'Ride Started' ||
+                                     orderModel.status == Constant.driverAccepted ||
+                                     orderModel.status == Constant.driverArrived ||
+                                     orderModel.status == Constant.rideStarted;
+                    
+                    if (hasDriver || isActive) {
+                      // Driver assigned, go to dashboard instead of back
+                      Get.offAll(() => DashBoardScreen());
+                    } else {
+                      // No driver yet, just go back
+                      Get.back();
+                    }
                   },
                   child: const Icon(
                     Icons.arrow_back,
@@ -79,8 +97,11 @@ class OrderDetailsScreen extends StatelessWidget {
                           final orderModel = snapshot.data ?? controller.orderModel.value;
                           
                           // Auto-navigate to Live Tracking if ride is active/in progress
-                          if ((orderModel.status == Constant.rideActive || 
-                               orderModel.status == Constant.rideInProgress) &&
+                          if ((orderModel.status == Constant.driverAccepted ||
+                               orderModel.status == Constant.driverArrived ||
+                               orderModel.status == Constant.rideActive || 
+                               orderModel.status == Constant.rideInProgress ||
+                               orderModel.status == Constant.rideStarted) &&
                               orderModel.driverId != null &&
                               orderModel.driverId!.isNotEmpty &&
                               Constant.mapType == "inappmap") {
@@ -167,7 +188,9 @@ class OrderDetailsScreen extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                                (!Constant.biddingEnabled || orderModel.acceptedDriverId == null || orderModel.acceptedDriverId!.isEmpty)
+                                (!Constant.biddingEnabled || 
+                                 (orderModel.acceptedDriverId == null || orderModel.acceptedDriverId!.isEmpty) &&
+                                 (orderModel.driverId == null || orderModel.driverId!.isEmpty))
                                     ? Center(
                                         child: Text(Constant.biddingEnabled ? "No driver Found".tr : "Waiting for driver assignment...".tr),
                                       )

@@ -66,21 +66,10 @@ class PaymentOrderScreen extends StatelessWidget {
                                   borderRadius: const BorderRadius.only(topLeft: Radius.circular(25), topRight: Radius.circular(25))),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                                child: StreamBuilder<OrderModel?>(
-                                    stream: SingleOrderPollingService.instance.startPolling(
-                                      orderId: controller.orderModel.value.id ?? '',
-                                    ),
-                                    builder: (context, snapshot) {
-                                      if (snapshot.hasError) {
-                                        return Center(child: Text('Something went wrong'.tr));
-                                      }
-
-                                      if (snapshot.connectionState == ConnectionState.waiting) {
-                                        return Constant.loader();
-                                      }
-                                      
-                                      // Use current order if stream hasn't emitted yet
-                                      final orderModel = snapshot.data ?? controller.orderModel.value;
+                                child: Builder(
+                                    builder: (context) {
+                                      // Use current order from controller, don't poll to avoid reloads
+                                      final orderModel = controller.orderModel.value;
 
                                       return SingleChildScrollView(
                                         child: Padding(
@@ -109,6 +98,8 @@ class PaymentOrderScreen extends StatelessWidget {
                                                       case ConnectionState.done:
                                                         if (snapshot.hasError) {
                                                           return Text(snapshot.error.toString());
+                                                        } else if (snapshot.data == null) {
+                                                          return SizedBox();
                                                         } else {
                                                           DriverUserModel driverModel = snapshot.data!;
                                                           return Container(
@@ -144,7 +135,9 @@ class PaymentOrderScreen extends StatelessWidget {
                                                                         width: 10,
                                                                       ),
                                                                       Text(
-                                                                        Constant.localizationName(driverModel.vehicleInformation!.vehicleType),
+                                                                        driverModel.vehicleInformation?.vehicleType != null
+                                                                            ? Constant.localizationName(driverModel.vehicleInformation!.vehicleType)
+                                                                            : '',
                                                                         style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
                                                                       )
                                                                     ],
@@ -160,7 +153,7 @@ class PaymentOrderScreen extends StatelessWidget {
                                                                         width: 10,
                                                                       ),
                                                                       Text(
-                                                                        driverModel.vehicleInformation!.vehicleColor.toString(),
+                                                                        driverModel.vehicleInformation?.vehicleColor?.toString() ?? '',
                                                                         style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
                                                                       )
                                                                     ],
@@ -176,7 +169,7 @@ class PaymentOrderScreen extends StatelessWidget {
                                                                         width: 10,
                                                                       ),
                                                                       Text(
-                                                                        driverModel.vehicleInformation!.vehicleNumber.toString(),
+                                                                        driverModel.vehicleInformation?.vehicleNumber?.toString() ?? '',
                                                                         style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
                                                                       )
                                                                     ],
@@ -265,11 +258,11 @@ class PaymentOrderScreen extends StatelessWidget {
                                                           controller.selectedCouponModel.value = value;
                                                           if (controller.selectedCouponModel.value.type == "fix") {
                                                             controller.couponAmount.value = double.parse(controller.selectedCouponModel.value.amount.toString())
-                                                                .toStringAsFixed(Constant.currencyModel!.decimalDigits!);
+                                                                .toStringAsFixed(Constant.currencyModel?.decimalDigits ?? 2);
                                                           } else {
                                                             controller.couponAmount.value =
                                                                 ((double.parse(controller.selectedCouponModel.value.amount.toString()) * controller.subTotal.value) / 100)
-                                                                    .toStringAsFixed(Constant.currencyModel!.decimalDigits!);
+                                                                    .toStringAsFixed(Constant.currencyModel?.decimalDigits ?? 2);
                                                           }
                                                           controller.calculateAmount();
                                                         }

@@ -1,0 +1,397 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * @OA\Tag(
+ *     name="On-Boarding",
+ *     description="API endpoints for on-boarding page management"
+ * )
+ * 
+ * OnBoardController
+ * 
+ * REST API endpoints for on-boarding page management.
+ * Note: This assumes an on_boarding table exists. If not, create a migration.
+ */
+class OnBoardController extends Controller
+{
+    /**
+     * Display a listing of on-boarding pages.
+     */
+    public function index(Request $request)
+    {
+        try {
+            // Check if table exists
+            if (!DB::getSchemaBuilder()->hasTable('on_boarding')) {
+                return response()->json([
+                    'success' => true,
+                    'data' => [],
+                    'message' => 'On-boarding table does not exist yet',
+                ]);
+            }
+
+            $query = DB::table('on_boarding');
+
+            // Filter by deleted
+            if ($request->has('is_deleted')) {
+                if ($request->boolean('is_deleted')) {
+                    $query->whereNotNull('deleted_at');
+                } else {
+                    $query->whereNull('deleted_at');
+                }
+            } else {
+                $query->whereNull('deleted_at');
+            }
+
+            // Filter by ID if provided
+            if ($request->has('id')) {
+                $query->where('id', $request->get('id'));
+            }
+
+            // Filter by type (customerApp or driverApp)
+            if ($request->has('type')) {
+                $query->where('type', $request->get('type'));
+            }
+
+            // Sort
+            $sortBy = $request->get('sort_by', 'sort_order');
+            $sortOrder = $request->get('sort_order', 'asc');
+            $query->orderBy($sortBy, $sortOrder);
+
+            // Pagination
+            $perPage = $request->get('per_page', 1000);
+            $onBoarding = $query->paginate($perPage);
+
+            // Transform data for frontend compatibility
+            $data = collect($onBoarding->items())->map(function ($item) {
+                return $this->transformOnBoarding($item);
+            });
+
+            return response()->json([
+                'success' => true,
+                'data' => $data,
+                'meta' => [
+                    'total' => $onBoarding->total(),
+                    'per_page' => $onBoarding->perPage(),
+                    'current_page' => $onBoarding->currentPage(),
+                    'last_page' => $onBoarding->lastPage(),
+                ],
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error fetching on-boarding pages', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'data' => [],
+                'message' => 'On-boarding table may not exist',
+            ]);
+        }
+    }
+
+    /**
+     * Store a newly created on-boarding page.
+     */
+    public function store(Request $request)
+    {
+        // Check if table exists
+        if (!DB::getSchemaBuilder()->hasTable('on_boarding')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'On-boarding table does not exist. Please create a migration first.',
+            ], 200);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'title' => 'nullable|array',
+            'title_translations' => 'nullable|array',
+            'description' => 'nullable|array',
+            'description_translations' => 'nullable|array',
+            'image' => 'nullable|string',
+            'type' => 'nullable|in:customerApp,driverApp,customer_app,driver_app',
+            'sort_order' => 'nullable|integer',
+            'firebase_id' => 'nullable|string',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $data = $request->all();
+            
+            // Normalize type field
+            if (isset($data['type'])) {
+                if ($data['type'] === 'customer_app') {
+                    $data['type'] = 'customerApp';
+                } elseif ($data['type'] === 'driver_app') {
+                    $data['type'] = 'driverApp';
+                }
+            }
+            
+            // Handle title/description translations
+            if (isset($data['title']) && is_array($data['title'])) {
+                $data['title_translations'] = json_encode($data['title']);
+            }
+            if (isset($data['description']) && is_array($data['description'])) {
+                $data['description_translations'] = json_encode($data['description']);
+            }
+            
+            $id = DB::table('on_boarding')->insertGetId($data);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'On-boarding page created successfully',
+                'data' => $this->transformOnBoarding((object) array_merge($data, ['id' => $id])),
+            ], 201);
+        } catch (\Exception $e) {
+            Log::error('Error creating on-boarding page', [
+                'error' => $e->getMessage(),
+                'data' => $request->all(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to create on-boarding page',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Display the specified on-boarding page.
+     */
+    public function show($id)
+    {
+        try {
+            if (!DB::getSchemaBuilder()->hasTable('on_boarding')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'On-boarding table does not exist',
+                ], 200);
+            }
+
+            $onBoarding = DB::table('on_boarding')
+                ->where('id', $id)
+                ->first();
+
+            if (!$onBoarding) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'On-boarding page not found',
+                ], 200);
+            }
+
+            return response()->json([
+                'success' => true,
+                'data' => $this->transformOnBoarding($onBoarding),
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error fetching on-boarding page', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch on-boarding page',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Update the specified on-boarding page.
+     */
+    public function update(Request $request, $id)
+    {
+        if (!DB::getSchemaBuilder()->hasTable('on_boarding')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'On-boarding table does not exist',
+            ], 200);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'title' => 'nullable|array',
+            'title_translations' => 'nullable|array',
+            'description' => 'nullable|array',
+            'description_translations' => 'nullable|array',
+            'image' => 'nullable|string',
+            'type' => 'nullable|in:customerApp,driverApp,customer_app,driver_app',
+            'sort_order' => 'nullable|integer',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $onBoarding = DB::table('on_boarding')
+                ->where('id', $id)
+                ->first();
+
+            if (!$onBoarding) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'On-boarding page not found',
+                ], 200);
+            }
+
+            $data = $request->all();
+            
+            // Normalize type field
+            if (isset($data['type'])) {
+                if ($data['type'] === 'customer_app') {
+                    $data['type'] = 'customerApp';
+                } elseif ($data['type'] === 'driver_app') {
+                    $data['type'] = 'driverApp';
+                }
+            }
+            
+            // Handle title/description translations
+            if (isset($data['title']) && is_array($data['title'])) {
+                $data['title_translations'] = json_encode($data['title']);
+                unset($data['title']);
+            }
+            if (isset($data['description']) && is_array($data['description'])) {
+                $data['description_translations'] = json_encode($data['description']);
+                unset($data['description']);
+            }
+            
+            DB::table('on_boarding')
+                ->where('id', $onBoarding->id)
+                ->update($data);
+
+            $updated = DB::table('on_boarding')->where('id', $onBoarding->id)->first();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'On-boarding page updated successfully',
+                'data' => $this->transformOnBoarding($updated),
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error updating on-boarding page', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to update on-boarding page',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Remove the specified on-boarding page.
+     */
+    public function destroy($id)
+    {
+        try {
+            if (!DB::getSchemaBuilder()->hasTable('on_boarding')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'On-boarding table does not exist',
+                ], 200);
+            }
+
+            $onBoarding = DB::table('on_boarding')
+                ->where('id', $id)
+                ->first();
+
+            if (!$onBoarding) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'On-boarding page not found',
+                ], 200);
+            }
+
+            // Soft delete if deleted_at column exists, otherwise hard delete
+            if (DB::getSchemaBuilder()->hasColumn('on_boarding', 'deleted_at')) {
+                DB::table('on_boarding')
+                    ->where('id', $onBoarding->id)
+                    ->update(['deleted_at' => now()]);
+            } else {
+                DB::table('on_boarding')
+                    ->where('id', $onBoarding->id)
+                    ->delete();
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'On-boarding page deleted successfully',
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error deleting on-boarding page', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to delete on-boarding page',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Transform on-boarding page for frontend compatibility
+     */
+    protected function transformOnBoarding($onBoarding): array
+    {
+        // Handle title_translations
+        $title = $onBoarding->title_translations ?? $onBoarding->title ?? [];
+        if (is_string($title)) {
+            $title = json_decode($title, true) ?? [];
+        }
+        if (!is_array($title)) {
+            $title = [];
+        }
+
+        // Handle description_translations
+        $description = $onBoarding->description_translations ?? $onBoarding->description ?? [];
+        if (is_string($description)) {
+            $description = json_decode($description, true) ?? [];
+        }
+        if (!is_array($description)) {
+            $description = [];
+        }
+
+        return [
+            'id' => $onBoarding->firebase_id ?? $onBoarding->id,
+            'firebase_id' => $onBoarding->firebase_id ?? null,
+            'title' => $title,
+            'title_translations' => $title,
+            'description' => $description,
+            'description_translations' => $description,
+            'image' => $onBoarding->image ?? '',
+            'icon' => $onBoarding->image ?? '', // Alias
+            'type' => $onBoarding->type ?? 'customerApp',
+            'app_type' => $onBoarding->type ?? 'customerApp', // Alias
+            'sort_order' => $onBoarding->sort_order ?? 0,
+            'created_at' => isset($onBoarding->created_at) ? (is_string($onBoarding->created_at) ? $onBoarding->created_at : $onBoarding->created_at->toIso8601String()) : null,
+            'updated_at' => isset($onBoarding->updated_at) ? (is_string($onBoarding->updated_at) ? $onBoarding->updated_at : $onBoarding->updated_at->toIso8601String()) : null,
+        ];
+    }
+}
+
+

@@ -213,25 +213,22 @@ class VehicleInformationController extends GetxController {
       // Load driver rules from API
       try {
         final rules = await _api.getDriverRules();
-        if (rules != null) {
-          // DriverRulesModel expects a list, but API returns a single object
-          // Convert to list format if needed
-          if (rules is List) {
-            driverRulesList.value = (rules as List).map((r) => DriverRulesModel.fromJson(r as Map<String, dynamic>)).toList();
-          } else if (rules is Map) {
-            // If it's a single object, wrap it in a list
-            driverRulesList.value = [DriverRulesModel.fromJson(rules as Map<String, dynamic>)];
-          }
-        if (driverModel.value.vehicleInformation != null) {
-          if (driverModel.value.vehicleInformation!.driverRules != null) {
-            for (var element in driverModel.value.vehicleInformation!.driverRules!) {
-              selectedDriverRulesList.add(element);
+        if (rules.isNotEmpty) {
+          driverRulesList.value = rules.map((r) => DriverRulesModel.fromJson(r)).toList();
+          debugPrint('✅ [VehicleInformationController] Driver rules loaded: ${rules.length}');
+          
+          if (driverModel.value.vehicleInformation != null) {
+            if (driverModel.value.vehicleInformation!.driverRules != null) {
+              for (var element in driverModel.value.vehicleInformation!.driverRules!) {
+                selectedDriverRulesList.add(element);
+              }
             }
           }
+        } else {
+          debugPrint('⚠️ [VehicleInformationController] No driver rules found');
         }
-      }
       } catch (e) {
-        debugPrint('Error loading driver rules: $e');
+        debugPrint('❌ [VehicleInformationController] Error loading driver rules: $e');
       }
     } catch (e, stackTrace) {
       debugPrint('❌ [VehicleInformationController] Error in getVehicleTye: $e');

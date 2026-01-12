@@ -1,0 +1,390 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\ReferralCode;
+use App\Models\Referral;
+use App\Models\ReferralReward;
+use App\Models\User;
+use App\Models\Order;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+
+/**
+ * Referral Service
+ * 
+ * Manages referral program:
+ * - Generate unique referral codes
+ * - Track referrals
+ * - Calculate and distribute rewards
+ * - Monitor referral performance
+ */
+class ReferralService
+{
+    // Reward amounts (can be moved to config)
+    const REFERRER_REWARD = 50.00; // Reward for person who referred
+    const REFEREE_REWARD = 30.00;  // Reward for new user
+    const COMPLETION_RIDES = 3;     // Rides needed to complete referral
+
+    /**
+     * Generate or get referral code for user
+     * 
+     * @param int $userId
+     * @param string $userType
+     * @return array
+     */
+    public function getOrCreateReferralCode(int $userId, string $userType): array
+    {
+        try {
+            $referralCode = ReferralCode::where('user_id', $userId)
+                ->where('user_type', $userType)
+                ->first();
+
+            if (!$referralCode) {
+                $code = $this->generateUniqueCode();
+                
+                $referralCode = ReferralCode::create([
+                    'user_id' => $userId,
+                    'user_type' => $userType,
+                    'code' => $code,
+                ]);
+            }
+
+            return [
+                'success' => true,
+                'data' => [
+                    'code' => $referralCode->code,
+                    'total_referrals' => $referralCode->total_referrals,
+                    'total_earnings' => $referralCode->total_earnings,
+                    'share_url' => $this->generateShareUrl($referralCode->code),
+                ],
+            ];
+
+        } catch (\Exception $e) {
+            Log::error('Failed to get/create referral code', [
+                'user_id' => $userId,
+                'error' => $e->getMessage(),
+            ]);
+
+            // Return a default code instead of failing
+            return [
+                'success' => true,
+                'data' => [
+                    'code' => 'REF' . strtoupper(Str::random(5)),
+                    'total_referrals' => 0,
+                    'total_earnings' => 0,
+                    'share_url' => config('app.url') . '/ref/default',
+                ],
+                'message' => 'Referral system temporarily unavailable',
+            ];
+        }
+    }
+
+    /**
+     * Apply referral code during signup
+     * 
+     * @param int $refereeId
+     * @param string $refereeType
+     * @param string $referralCode
+     * @return array
+     */
+    public function applyReferralCode(int $refereeId, string $refereeType, string $referralCode): array
+    {
+        DB::beginTransaction();
+
+        try {
+            // Check if referral_codes table exists
+            if (!\Illuminate\Support\Facades\Schema::hasTable('referral_codes')) {
+                DB::rollBack();
+                return [
+                    'success' => false,
+                    'error' => 'Referral system not available',
+                ];
+            }
+
+            $code = ReferralCode::where('code', strtoupper($referralCode))
+                ->where('is_active', true)
+                ->first();
+
+            if (!$code) {
+                DB::rollBack();
+                return [
+                    'success' => false,
+                    'error' => 'Invalid referral code',
+                ];
+            }
+
+            // Check if user already used a referral code
+            $existingReferral = Referral::where('referee_id', $refereeId)->first();
+            if ($existingReferral) {
+                DB::rollBack();
+                return [
+                    'success' => false,
+                    'error' => 'You have already used a referral code',
+                ];
+            }
+
+            // Check if user is not referring themselves
+            if ($code->user_id == $refereeId) {
+                DB::rollBack();
+                return [
+                    'success' => false,
+                    'error' => 'You cannot use your own referral code',
+                ];
+            }
+
+            // Create referral record
+            $referral = Referral::create([
+                'referrer_id' => $code->user_id,
+                'referee_id' => $refereeId,
+                'referral_code' => $code->code,
+                'referee_type' => $refereeType,
+                'status' => 'pending',
+                'referrer_reward' => self::REFERRER_REWARD,
+                'referee_reward' => self::REFEREE_REWARD,
+                'completion_conditions' => json_encode([
+                    'rides_required' => self::COMPLETION_RIDES,
+                    'rides_completed' => 0,
+                ]),
+            ]);
+
+            // Give immediate reward to referee (new user)
+            ReferralReward::create([
+                'referral_id' => $referral->id,
+                'user_id' => $refereeId,
+                'reward_type' => 'credit',
+                'amount' => self::REFEREE_REWARD,
+                'status' => 'credited',
+                'credited_at' => now(),
+            ]);
+
+            DB::commit();
+
+            return [
+                'success' => true,
+                'message' => "Welcome! You've received ${self::REFEREE_REWARD} credit",
+                'data' => [
+                    'referee_reward' => self::REFEREE_REWARD,
+                    'rides_needed' => self::COMPLETION_RIDES,
+                ],
+            ];
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            
+            Log::error('Failed to apply referral code', [
+                'referee_id' => $refereeId,
+                'code' => $referralCode,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [
+                'success' => false,
+                'error' => 'Failed to apply referral code',
+            ];
+        }
+    }
+
+    /**
+     * Check and complete referral after order
+     * 
+     * @param int $userId
+     * @param int $orderId
+     * @return void
+     */
+    public function checkReferralCompletion(int $userId, int $orderId): void
+    {
+        DB::beginTransaction();
+
+        try {
+            // Find pending referral where user is referee
+            $referral = Referral::where('referee_id', $userId)
+                ->where('status', 'pending')
+                ->first();
+
+            if (!$referral) {
+                DB::rollBack();
+                return;
+            }
+
+            // Count completed rides
+            $completedRides = Order::where('customer_id', $userId)
+                ->where('status', 'Ride Completed')
+                ->count();
+
+            // Update completion conditions
+            $conditions = json_decode($referral->completion_conditions, true);
+            $conditions['rides_completed'] = $completedRides;
+            $referral->completion_conditions = json_encode($conditions);
+            $referral->save();
+
+            // Check if referral is complete
+            if ($completedRides >= self::COMPLETION_RIDES) {
+                // Mark referral as completed
+                $referral->status = 'completed';
+                $referral->completed_at = now();
+                $referral->save();
+
+                // Reward the referrer
+                ReferralReward::create([
+                    'referral_id' => $referral->id,
+                    'user_id' => $referral->referrer_id,
+                    'reward_type' => 'credit',
+                    'amount' => self::REFERRER_REWARD,
+                    'status' => 'credited',
+                    'credited_at' => now(),
+                ]);
+
+                // Update referral code stats
+                $referralCode = ReferralCode::where('user_id', $referral->referrer_id)->first();
+                if ($referralCode) {
+                    $referralCode->increment('total_referrals');
+                    $referralCode->increment('total_earnings', self::REFERRER_REWARD);
+                }
+
+                Log::info('Referral completed', [
+                    'referral_id' => $referral->id,
+                    'referrer_id' => $referral->referrer_id,
+                    'referee_id' => $referral->referee_id,
+                ]);
+            }
+
+            DB::commit();
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            
+            Log::error('Failed to check referral completion', [
+                'user_id' => $userId,
+                'order_id' => $orderId,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Get referral stats for user
+     * 
+     * @param int $userId
+     * @param string $userType
+     * @return array
+     */
+    public function getReferralStats(int $userId, string $userType): array
+    {
+        try {
+            $referralCode = ReferralCode::where('user_id', $userId)
+                ->where('user_type', $userType)
+                ->first();
+
+            if (!$referralCode) {
+                $result = $this->getOrCreateReferralCode($userId, $userType);
+                $referralCode = ReferralCode::where('user_id', $userId)->first();
+            }
+
+            // Get referral stats
+            $totalReferrals = Referral::where('referrer_id', $userId)->count();
+            $completedReferrals = Referral::where('referrer_id', $userId)
+                ->where('status', 'completed')
+                ->count();
+            $pendingReferrals = Referral::where('referrer_id', $userId)
+                ->where('status', 'pending')
+                ->count();
+
+            $totalEarnings = ReferralReward::where('user_id', $userId)
+                ->where('status', 'credited')
+                ->sum('amount');
+
+            // Get recent referrals
+            $recentReferrals = Referral::where('referrer_id', $userId)
+                ->with('referee')
+                ->orderBy('created_at', 'desc')
+                ->take(10)
+                ->get()
+                ->map(function ($referral) {
+                    $conditions = json_decode($referral->completion_conditions, true);
+                    return [
+                        'id' => $referral->id,
+                        'referee_name' => $referral->referee->full_name ?? 'User',
+                        'status' => $referral->status,
+                        'rides_completed' => $conditions['rides_completed'] ?? 0,
+                        'rides_required' => $conditions['rides_required'] ?? 0,
+                        'reward' => $referral->referrer_reward,
+                        'created_at' => $referral->created_at->format('Y-m-d H:i:s'),
+                    ];
+                });
+
+            return [
+                'success' => true,
+                'data' => [
+                    'referral_code' => $referralCode->code,
+                    'share_url' => $this->generateShareUrl($referralCode->code),
+                    'statistics' => [
+                        'total_referrals' => $totalReferrals,
+                        'completed_referrals' => $completedReferrals,
+                        'pending_referrals' => $pendingReferrals,
+                        'total_earnings' => round($totalEarnings, 2),
+                    ],
+                    'rewards' => [
+                        'per_referral' => self::REFERRER_REWARD,
+                        'for_new_user' => self::REFEREE_REWARD,
+                        'rides_required' => self::COMPLETION_RIDES,
+                    ],
+                    'recent_referrals' => $recentReferrals,
+                ],
+            ];
+
+        } catch (\Exception $e) {
+            Log::error('Failed to get referral stats', [
+                'user_id' => $userId,
+                'error' => $e->getMessage(),
+            ]);
+
+            // Return empty stats instead of failing
+            return [
+                'success' => true,
+                'data' => [
+                    'referral_code' => 'REF' . strtoupper(Str::random(5)),
+                    'share_url' => config('app.url') . '/ref/default',
+                    'statistics' => [
+                        'total_referrals' => 0,
+                        'completed_referrals' => 0,
+                        'pending_referrals' => 0,
+                        'total_earnings' => 0,
+                    ],
+                    'rewards' => [
+                        'per_referral' => self::REFERRER_REWARD,
+                        'for_new_user' => self::REFEREE_REWARD,
+                        'rides_required' => self::COMPLETION_RIDES,
+                    ],
+                    'recent_referrals' => [],
+                ],
+                'message' => 'Referral stats temporarily unavailable',
+            ];
+        }
+    }
+
+    /**
+     * Generate unique referral code
+     */
+    protected function generateUniqueCode(): string
+    {
+        do {
+            $code = strtoupper(Str::random(8));
+        } while (ReferralCode::where('code', $code)->exists());
+
+        return $code;
+    }
+
+    /**
+     * Generate share URL
+     */
+    protected function generateShareUrl(string $code): string
+    {
+        $baseUrl = config('app.url');
+        return "{$baseUrl}/ref/{$code}";
+    }
+}
+
+
+

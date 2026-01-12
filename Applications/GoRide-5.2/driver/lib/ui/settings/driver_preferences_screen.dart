@@ -9,7 +9,8 @@ class DriverPreferencesScreen extends StatefulWidget {
   const DriverPreferencesScreen({super.key});
 
   @override
-  State<DriverPreferencesScreen> createState() => _DriverPreferencesScreenState();
+  State<DriverPreferencesScreen> createState() =>
+      _DriverPreferencesScreenState();
 }
 
 class _DriverPreferencesScreenState extends State<DriverPreferencesScreen> {
@@ -21,7 +22,7 @@ class _DriverPreferencesScreenState extends State<DriverPreferencesScreen> {
   double? _maxDistance;
   List<int> _selectedServiceTypes = [];
   List<Map<String, dynamic>> _availableServices = [];
-  
+
   final TextEditingController _minFareController = TextEditingController();
   final TextEditingController _maxDistanceController = TextEditingController();
 
@@ -45,15 +46,18 @@ class _DriverPreferencesScreenState extends State<DriverPreferencesScreen> {
   Future<void> _loadPreferences() async {
     setState(() => _isLoading = true);
     try {
-      final response = await _apiService.get<Map<String, dynamic>>('/mobile/driver/preferences');
+      final response = await _apiService
+          .get<Map<String, dynamic>>('/mobile/driver/preferences');
       if (response.success && response.data != null) {
         setState(() {
           _autoAcceptEnabled = response.data!['auto_accept_enabled'] ?? false;
           _minFare = response.data!['min_fare']?.toDouble();
           _maxDistance = response.data!['max_distance']?.toDouble();
-          _selectedServiceTypes = (response.data!['service_types'] as List<dynamic>?)
-              ?.map((e) => e as int)
-              .toList() ?? [];
+          _selectedServiceTypes =
+              (response.data!['service_types'] as List<dynamic>?)
+                      ?.map((e) => e as int)
+                      .toList() ??
+                  [];
           _minFareController.text = _minFare?.toStringAsFixed(2) ?? '';
           _maxDistanceController.text = _maxDistance?.toStringAsFixed(2) ?? '';
         });
@@ -129,11 +133,13 @@ class _DriverPreferencesScreenState extends State<DriverPreferencesScreen> {
                   SwitchListTile(
                     title: Text(
                       'Enable Auto-Accept',
-                      style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.w600),
+                      style: GoogleFonts.poppins(
+                          fontSize: 18, fontWeight: FontWeight.w600),
                     ),
                     subtitle: Text(
                       'Automatically accept rides that match your preferences',
-                      style: GoogleFonts.poppins(fontSize: 14, color: Colors.grey[600]),
+                      style: GoogleFonts.poppins(
+                          fontSize: 14, color: Colors.grey[600]),
                     ),
                     value: _autoAcceptEnabled,
                     onChanged: (value) {
@@ -145,14 +151,15 @@ class _DriverPreferencesScreenState extends State<DriverPreferencesScreen> {
                     const SizedBox(height: 16),
                     Text(
                       'Minimum Fare',
-                      style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w600),
+                      style: GoogleFonts.poppins(
+                          fontSize: 16, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 8),
                     TextFieldThem.buildTextFiled(
                       context,
                       hintText: 'Enter minimum fare (e.g., 50.00)',
                       controller: _minFareController,
-                      keyboardType: TextInputType.number,
+                      keyBoardType: TextInputType.number,
                       onChanged: (value) {
                         _minFare = double.tryParse(value);
                       },
@@ -160,14 +167,15 @@ class _DriverPreferencesScreenState extends State<DriverPreferencesScreen> {
                     const SizedBox(height: 24),
                     Text(
                       'Maximum Distance (km)',
-                      style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w600),
+                      style: GoogleFonts.poppins(
+                          fontSize: 16, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 8),
                     TextFieldThem.buildTextFiled(
                       context,
                       hintText: 'Enter maximum distance (e.g., 10.0)',
                       controller: _maxDistanceController,
-                      keyboardType: TextInputType.number,
+                      keyBoardType: TextInputType.number,
                       onChanged: (value) {
                         _maxDistance = double.tryParse(value);
                       },
@@ -175,7 +183,8 @@ class _DriverPreferencesScreenState extends State<DriverPreferencesScreen> {
                     const SizedBox(height: 24),
                     Text(
                       'Service Types',
-                      style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w600),
+                      style: GoogleFonts.poppins(
+                          fontSize: 16, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 8),
                     if (_availableServices.isEmpty)
@@ -189,7 +198,8 @@ class _DriverPreferencesScreenState extends State<DriverPreferencesScreen> {
                     else
                       ..._availableServices.map((service) {
                         final serviceId = service['id'] as int;
-                        final isSelected = _selectedServiceTypes.contains(serviceId);
+                        final isSelected =
+                            _selectedServiceTypes.contains(serviceId);
                         return CheckboxListTile(
                           title: Text(service['name'] ?? 'Service'),
                           value: isSelected,
@@ -222,7 +232,8 @@ class _DriverPreferencesScreenState extends State<DriverPreferencesScreen> {
                           ? const SizedBox(
                               width: 20,
                               height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
                             )
                           : Text(
                               'Save Preferences',
@@ -239,12 +250,3 @@ class _DriverPreferencesScreenState extends State<DriverPreferencesScreen> {
     );
   }
 }
-
-
-
-
-
-
-
-
-

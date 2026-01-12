@@ -74,11 +74,52 @@ class ApiService {
   }
 
   /// Get stored user ID
+  /// Falls back to fetching from API if not found in SharedPreferences
   Future<String?> getUserId() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getString(_userIdKey);
+      final userId = prefs.getString(_userIdKey);
+      if (userId != null && userId.isNotEmpty) {
+        debugPrint('✅ [API] UserId retrieved from SharedPreferences: $userId');
+        return userId;
+      }
+      
+      // If not in SharedPreferences, try to get from API
+      debugPrint('⚠️ [API] UserId not found in SharedPreferences, fetching from API...');
+      try {
+        final token = await getToken();
+        if (token != null) {
+          final userUri = Uri.parse('$baseUrl/mobile/driver/profile');
+          final userResponse = await http.get(
+            userUri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+          ).timeout(const Duration(seconds: 5));
+          
+          if (userResponse.statusCode == 200) {
+            final userData = jsonDecode(userResponse.body);
+            if (userData is Map<String, dynamic> && userData['success'] == true) {
+              final user = userData['data'];
+              final fetchedUserId = user['id']?.toString();
+              if (fetchedUserId != null && fetchedUserId.isNotEmpty) {
+                // Store it for future use
+                await prefs.setString(_userIdKey, fetchedUserId);
+                debugPrint('✅ [API] UserId fetched from API and stored: $fetchedUserId');
+                return fetchedUserId;
+              }
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('⚠️ [API] Could not get user ID from API: $e');
+      }
+      
+      return null;
     } catch (e) {
+      debugPrint('❌ [API] Error getting user ID: $e');
       return null;
     }
   }
@@ -141,18 +182,94 @@ class ApiService {
       final prefs = await SharedPreferences.getInstance();
       final userType = prefs.getString(_userTypeKey) ?? 'driver';
 
-      // Call refresh endpoint
+      // Get phone number and country code from Firebase user or stored profile
+      String? phoneNumber;
+      String? countryCode;
+      
+      // Try to get from Firebase user first
+      if (firebaseUser.phoneNumber != null && firebaseUser.phoneNumber!.isNotEmpty) {
+        final phone = firebaseUser.phoneNumber!;
+        // Extract country code (assumes format like +919822994260)
+        if (phone.startsWith('+')) {
+          // Try to extract country code (common ones: +91, +1, etc.)
+          if (phone.startsWith('+91') && phone.length > 3) {
+            countryCode = '+91';
+            phoneNumber = phone.substring(3);
+          } else if (phone.startsWith('+1') && phone.length > 2) {
+            countryCode = '+1';
+            phoneNumber = phone.substring(2);
+          } else {
+            // Fallback: try to get from stored profile
+            try {
+              final profileResponse = await http.get(
+                Uri.parse('$baseUrl/mobile/driver/profile'),
+                headers: await _buildHeaders(includeAuth: false),
+              );
+              if (profileResponse.statusCode == 200) {
+                final profileData = jsonDecode(profileResponse.body);
+                if (profileData is Map<String, dynamic> && profileData['success'] == true) {
+                  final data = profileData['data'];
+                  phoneNumber = data['phoneNumber']?.toString() ?? data['phone_number']?.toString();
+                  countryCode = data['countryCode']?.toString() ?? data['country_code']?.toString();
+                }
+              }
+            } catch (e) {
+              debugPrint('⚠️ [API] Could not fetch profile for phone number: $e');
+            }
+          }
+        }
+      }
+      
+      // If still no phone number, try to get from stored profile
+      if (phoneNumber == null || countryCode == null) {
+        try {
+          final profileResponse = await http.get(
+            Uri.parse('$baseUrl/mobile/driver/profile'),
+            headers: await _buildHeaders(includeAuth: false),
+          );
+          if (profileResponse.statusCode == 200) {
+            final profileData = jsonDecode(profileResponse.body);
+            if (profileData is Map<String, dynamic> && profileData['success'] == true) {
+              final data = profileData['data'];
+              phoneNumber = data['phoneNumber']?.toString() ?? data['phone_number']?.toString();
+              countryCode = data['countryCode']?.toString() ?? data['country_code']?.toString();
+            }
+          }
+        } catch (e) {
+          debugPrint('⚠️ [API] Could not fetch profile for phone number: $e');
+        }
+      }
+
+      // Ensure country code starts with +
+      if (countryCode != null && !countryCode.startsWith('+') && countryCode.isNotEmpty) {
+        countryCode = '+$countryCode';
+      }
+
+      // Validate required fields
+      if (phoneNumber == null || phoneNumber.isEmpty || countryCode == null || countryCode.isEmpty) {
+        debugPrint('❌ [API] Missing phone_number or country_code for token refresh');
+        debugPrint('   phoneNumber: $phoneNumber, countryCode: $countryCode');
+        return false;
+      }
+
+      // Call refresh endpoint with all required fields
       final refreshUri = Uri.parse('$baseUrl/auth/refresh');
+      final refreshBody = <String, dynamic>{
+        'firebase_token': firebaseToken,
+        'user_type': userType,
+        'phone_number': phoneNumber,
+        'country_code': countryCode,
+      };
+      
+      debugPrint('🔄 [API] Refreshing token with phone: $phoneNumber, country: $countryCode');
+      
       final response = await http.post(
         refreshUri,
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
         },
-        body: jsonEncode({
-          'firebase_token': firebaseToken,
-          'user_type': userType,
-        }),
+        body: jsonEncode(refreshBody),
       ).timeout(
         const Duration(seconds: 10),
         onTimeout: () {
@@ -182,6 +299,10 @@ class ApiService {
       }
 
       debugPrint('❌ [API] Token refresh failed: ${response.statusCode}');
+      if (response.statusCode == 422) {
+        final errorData = jsonDecode(response.body);
+        debugPrint('   Error details: $errorData');
+      }
       return false;
     } catch (e) {
       debugPrint('❌ [API] Error refreshing token: $e');

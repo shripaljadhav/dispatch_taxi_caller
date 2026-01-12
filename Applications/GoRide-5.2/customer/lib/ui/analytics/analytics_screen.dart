@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:customer/services/api_service.dart';
+import 'package:customer/themes/app_colors.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:customer/utils/DarkThemeProvider.dart';
+import 'package:provider/provider.dart';
 
 class AnalyticsScreen extends StatefulWidget {
   const AnalyticsScreen({Key? key}) : super(key: key);
@@ -37,22 +41,48 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('My Ride Analytics')),
+      backgroundColor: AppColors.primary,
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () => Get.back(),
+        ),
+        title: Text(
+          'My Ride Analytics'.tr,
+          style: GoogleFonts.poppins(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+            fontSize: 20,
+          ),
+        ),
+        iconTheme: const IconThemeData(color: Colors.white),
+      ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _loadAnalytics,
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  _buildOverviewCards(),
-                  const SizedBox(height: 24),
-                  _buildSpendingSection(),
-                  const SizedBox(height: 24),
-                  _buildInsightsSection(),
-                  const SizedBox(height: 24),
-                  _buildEnvironmentalSection(),
-                ],
+          : Container(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.background,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(25),
+                  topRight: Radius.circular(25),
+                ),
+              ),
+              child: RefreshIndicator(
+                onRefresh: _loadAnalytics,
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    _buildOverviewCards(),
+                    const SizedBox(height: 24),
+                    _buildSpendingSection(),
+                    const SizedBox(height: 24),
+                    _buildInsightsSection(),
+                    const SizedBox(height: 24),
+                    _buildEnvironmentalSection(),
+                  ],
+                ),
               ),
             ),
     );
@@ -66,21 +96,24 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Overview', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        Text(
+          'Overview'.tr,
+          style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 12),
         Row(
           children: [
-            Expanded(child: _buildStatCard('Total Rides', '$totalRides', Icons.local_taxi, Colors.blue)),
+            Expanded(child: _buildStatCard('Total Rides'.tr, '$totalRides', Icons.local_taxi, AppColors.primary)),
             const SizedBox(width: 12),
-            Expanded(child: _buildStatCard('Total Spent', '\$${totalSpent.toStringAsFixed(0)}', Icons.payments, Colors.green)),
+            Expanded(child: _buildStatCard('Total Spent'.tr, '\$${totalSpent.toStringAsFixed(0)}', Icons.payments, Colors.green)),
           ],
         ),
         const SizedBox(height: 12),
         Row(
           children: [
-            Expanded(child: _buildStatCard('Avg Fare', '\$${avgFare.toStringAsFixed(2)}', Icons.show_chart, Colors.orange)),
+            Expanded(child: _buildStatCard('Avg Fare'.tr, '\$${avgFare.toStringAsFixed(2)}', Icons.show_chart, Colors.orange)),
             const SizedBox(width: 12),
-            Expanded(child: _buildStatCard('This Month', '${_analytics['rides_this_month'] ?? 0}', Icons.calendar_today, Colors.purple)),
+            Expanded(child: _buildStatCard('This Month'.tr, '${_analytics['rides_this_month'] ?? 0}', Icons.calendar_today, AppColors.primary)),
           ],
         ),
       ],
@@ -88,15 +121,51 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   Widget _buildStatCard(String label, String value, IconData icon, Color color) {
-    return Card(
+    final themeChange = Provider.of<DarkThemeProvider>(context, listen: false);
+    return Container(
+      decoration: BoxDecoration(
+        color: themeChange.getThem() 
+            ? AppColors.darkContainerBackground 
+            : AppColors.containerBackground,
+        borderRadius: const BorderRadius.all(Radius.circular(12)),
+        border: Border.all(
+          color: themeChange.getThem() 
+              ? AppColors.darkContainerBorder 
+              : AppColors.containerBorder,
+          width: 0.5,
+        ),
+        boxShadow: themeChange.getThem()
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.grey.withOpacity(0.5),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
             Icon(icon, color: color, size: 32),
             const SizedBox(height: 8),
-            Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color)),
-            Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey), textAlign: TextAlign.center),
+            Text(
+              value,
+              style: GoogleFonts.poppins(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+            ),
+            Text(
+              label,
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                color: Colors.grey[600],
+              ),
+              textAlign: TextAlign.center,
+            ),
           ],
         ),
       ),
@@ -104,23 +173,48 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   Widget _buildSpendingSection() {
+    final themeChange = Provider.of<DarkThemeProvider>(context, listen: false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Spending Breakdown', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        Text(
+          'Spending Breakdown'.tr,
+          style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 12),
-        Card(
+        Container(
+          decoration: BoxDecoration(
+            color: themeChange.getThem() 
+                ? AppColors.darkContainerBackground 
+                : AppColors.containerBackground,
+            borderRadius: const BorderRadius.all(Radius.circular(12)),
+            border: Border.all(
+              color: themeChange.getThem() 
+                  ? AppColors.darkContainerBorder 
+                  : AppColors.containerBorder,
+              width: 0.5,
+            ),
+            boxShadow: themeChange.getThem()
+                ? null
+                : [
+                    BoxShadow(
+                      color: Colors.grey.withOpacity(0.5),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               children: [
-                _buildSpendingRow('Base Fares', _analytics['base_fares'] ?? 0.0),
-                _buildSpendingRow('Distance Charges', _analytics['distance_charges'] ?? 0.0),
-                _buildSpendingRow('Time Charges', _analytics['time_charges'] ?? 0.0),
-                _buildSpendingRow('Surge Charges', _analytics['surge_charges'] ?? 0.0),
-                _buildSpendingRow('Tips Given', _analytics['tips_given'] ?? 0.0),
+                _buildSpendingRow('Base Fares'.tr, _analytics['base_fares'] ?? 0.0),
+                _buildSpendingRow('Distance Charges'.tr, _analytics['distance_charges'] ?? 0.0),
+                _buildSpendingRow('Time Charges'.tr, _analytics['time_charges'] ?? 0.0),
+                _buildSpendingRow('Surge Charges'.tr, _analytics['surge_charges'] ?? 0.0),
+                _buildSpendingRow('Tips Given'.tr, _analytics['tips_given'] ?? 0.0),
                 const Divider(),
-                _buildSpendingRow('Total', _analytics['total_spent'] ?? 0.0, isBold: true),
+                _buildSpendingRow('Total'.tr, _analytics['total_spent'] ?? 0.0, isBold: true),
               ],
             ),
           ),
@@ -135,33 +229,72 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: TextStyle(fontWeight: isBold ? FontWeight.bold : FontWeight.normal)),
-          Text('\$${amount.toStringAsFixed(2)}', style: TextStyle(fontWeight: isBold ? FontWeight.bold : FontWeight.normal)),
+          Text(
+            label,
+            style: GoogleFonts.poppins(
+              fontWeight: isBold ? FontWeight.w600 : FontWeight.w400,
+            ),
+          ),
+          Text(
+            '\$${amount.toStringAsFixed(2)}',
+            style: GoogleFonts.poppins(
+              fontWeight: isBold ? FontWeight.w600 : FontWeight.w400,
+            ),
+          ),
         ],
       ),
     );
   }
 
   Widget _buildInsightsSection() {
+    final themeChange = Provider.of<DarkThemeProvider>(context, listen: false);
     final favoriteRoute = _analytics['favorite_route'] ?? 'N/A';
     final peakHour = _analytics['peak_hour'] ?? 'N/A';
     
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Insights', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        Text(
+          'Insights'.tr,
+          style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 12),
-        Card(
+        Container(
+          decoration: BoxDecoration(
+            color: themeChange.getThem() 
+                ? AppColors.darkContainerBackground 
+                : AppColors.containerBackground,
+            borderRadius: const BorderRadius.all(Radius.circular(12)),
+            border: Border.all(
+              color: themeChange.getThem() 
+                  ? AppColors.darkContainerBorder 
+                  : AppColors.containerBorder,
+              width: 0.5,
+            ),
+            boxShadow: themeChange.getThem()
+                ? null
+                : [
+                    BoxShadow(
+                      color: Colors.grey.withOpacity(0.5),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildInsightRow(Icons.route, 'Favorite Route', favoriteRoute),
+                _buildInsightRow(Icons.route, 'Favorite Route'.tr, favoriteRoute),
                 const Divider(),
-                _buildInsightRow(Icons.access_time, 'Peak Hour', peakHour),
+                _buildInsightRow(Icons.access_time, 'Peak Hour'.tr, peakHour),
                 const Divider(),
-                _buildInsightRow(Icons.trending_up, 'Savings', 'You saved \$${(_analytics['savings'] ?? 0.0).toStringAsFixed(2)} with promos'),
+                _buildInsightRow(
+                  Icons.trending_up,
+                  'Savings'.tr,
+                  'You saved \$${(_analytics['savings'] ?? 0.0).toStringAsFixed(2)} with promos'.tr,
+                ),
               ],
             ),
           ),
@@ -175,14 +308,23 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
-          Icon(icon, color: Colors.blue),
+          Icon(icon, color: AppColors.primary),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
+                Text(
+                  label,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: Colors.grey[600],
+                  ),
+                ),
+                Text(
+                  value,
+                  style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                ),
               ],
             ),
           ),
@@ -192,15 +334,23 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   Widget _buildEnvironmentalSection() {
+    final themeChange = Provider.of<DarkThemeProvider>(context, listen: false);
     final carbonFootprint = _analytics['carbon_footprint_kg'] ?? 0.0;
     
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Environmental Impact', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        Text(
+          'Environmental Impact'.tr,
+          style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 12),
-        Card(
-          color: Colors.green.shade50,
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.green.shade50,
+            borderRadius: const BorderRadius.all(Radius.circular(12)),
+            border: Border.all(color: Colors.green.shade200, width: 0.5),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Row(
@@ -211,10 +361,28 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${carbonFootprint.toStringAsFixed(1)} kg CO₂', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.green.shade900)),
-                      Text('Total carbon footprint from your rides', style: TextStyle(color: Colors.green.shade700)),
+                      Text(
+                        '${carbonFootprint.toStringAsFixed(1)} kg CO₂',
+                        style: GoogleFonts.poppins(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.green.shade900,
+                        ),
+                      ),
+                      Text(
+                        'Total carbon footprint from your rides'.tr,
+                        style: GoogleFonts.poppins(
+                          color: Colors.green.shade700,
+                        ),
+                      ),
                       const SizedBox(height: 8),
-                      Text('🌱 Consider carpooling to reduce emissions!', style: TextStyle(fontSize: 12, color: Colors.green.shade600)),
+                      Text(
+                        '🌱 Consider carpooling to reduce emissions!'.tr,
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          color: Colors.green.shade600,
+                        ),
+                      ),
                     ],
                   ),
                 ),

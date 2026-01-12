@@ -28,48 +28,46 @@ class DashBoardController extends GetxController {
   RxList<DrawerItem> drawerItems = <DrawerItem>[].obs;
 
   getDrawerItemWidget(int pos) {
+    // Ola/Uber Style - Simplified, No Duplicates
+    // Each feature appears in ONE place only
     if (Constant.isSubscriptionModelApplied == true) {
       switch (pos) {
         case 0:
-          // NEW: Use the redesigned map-based home screen
-          return const DriverHomeScreen();
-        // case 1:
-        //   return const OrderScreen();
+          return const DriverHomeScreen(); // City - Map-based home
         case 1:
-          return const HomeIntercityScreen();
-        // case 2:
-        //   return const OrderIntercityScreen();
+          return const HomeIntercityScreen(); // OutStation
         case 2:
-          return const FreightScreen();
+          return const FreightScreen(); // Freight
         case 3:
-          return const WalletScreen();
+          return const EarningsDashboardScreen(); // Earnings - Main CTA: Cash Out
         case 4:
-          return const EarningsDashboardScreen();
+          return const WalletScreen(); // Wallet - Main CTA: Add Money, Transfer to Bank (includes Bank Details)
         case 5:
-          return const BankDetailsScreen();
+          // TODO: Create SafetyScreen with Emergency SOS button
+          // For now, show placeholder
+          return Center(child: Text('Safety Screen - Coming Soon\nEmergency SOS feature will be here'.tr));
         case 6:
-          return const InboxScreen();
+          // TODO: Create HelpSupportScreen with FAQs, Report Issue, Chat
+          // For now, use InboxScreen as fallback
+          return const InboxScreen(); // Help & Support - Main CTA: Report Issue, Chat
         case 7:
-          return const NotificationsScreen();
+          return const ProfileScreen(); // Profile - Main CTA: Upload Photo, Edit Info (includes Vehicle Info, Performance)
         case 8:
-          return const ProfileScreen();
+          return const SettingScreen(); // Settings - Main CTA: Navigation Preference (includes Notifications, Shift Management)
         case 9:
-          return const PerformanceScreen();
+          // TODO: Create ReferralScreen with Share Link, Stats
+          // For now, show placeholder
+          return Center(child: Text('Refer & Earn - Coming Soon\nShare referral link to earn bonuses'.tr));
         case 10:
-          return const ShiftManagementScreen();
-        case 11:
           if (Constant.isVerifyDocument == true) {
             return const OnlineRegistrationScreen();
           } else {
-            return const VehicleInformationScreen();
+            // Skip to next index
+            return const SubscriptionListScreen();
           }
-        case 12:
-          return Constant.isVerifyDocument == true ? const VehicleInformationScreen() : const SettingScreen();
-        case 13:
-          return Constant.isVerifyDocument == true ? const SettingScreen() : const SubscriptionListScreen();
-        case 14:
+        case 11:
           return Constant.isVerifyDocument == true ? const SubscriptionListScreen() : const SubscriptionHistory();
-        case 15:
+        case 12:
           return Constant.isVerifyDocument == true ? const SubscriptionHistory() : const Text("Error");
         default:
           return const Text("Error");
@@ -77,43 +75,35 @@ class DashBoardController extends GetxController {
     } else {
       switch (pos) {
         case 0:
-          // NEW: Use the redesigned map-based home screen
-          return const DriverHomeScreen();
-        // case 1:
-        //   return const OrderScreen();
+          return const DriverHomeScreen(); // City - Map-based home
         case 1:
-          return const HomeIntercityScreen();
-        // case 2:
-        //   return const OrderIntercityScreen();
+          return const HomeIntercityScreen(); // OutStation
         case 2:
-          return const FreightScreen();
+          return const FreightScreen(); // Freight
         case 3:
-          return const WalletScreen();
+          return const EarningsDashboardScreen(); // Earnings - Main CTA: Cash Out
         case 4:
-          return const EarningsDashboardScreen();
+          return const WalletScreen(); // Wallet - Main CTA: Add Money, Transfer to Bank (includes Bank Details)
         case 5:
-          return const BankDetailsScreen();
+          // TODO: Create SafetyScreen with Emergency SOS button
+          return Center(child: Text('Safety Screen - Coming Soon\nEmergency SOS feature will be here'.tr));
         case 6:
-          return const InboxScreen();
+          // TODO: Create HelpSupportScreen with FAQs, Report Issue, Chat
+          return const InboxScreen(); // Help & Support - Main CTA: Report Issue, Chat
         case 7:
-          return const NotificationsScreen();
+          return const ProfileScreen(); // Profile - Main CTA: Upload Photo, Edit Info (includes Vehicle Info, Performance)
         case 8:
-          return const ProfileScreen();
+          return const SettingScreen(); // Settings - Main CTA: Navigation Preference (includes Notifications, Shift Management)
         case 9:
-          return const PerformanceScreen();
+          // TODO: Create ReferralScreen with Share Link, Stats
+          return Center(child: Text('Refer & Earn - Coming Soon\nShare referral link to earn bonuses'.tr));
         case 10:
-          return const ShiftManagementScreen();
-        case 11:
           if (Constant.isVerifyDocument == true) {
             return const OnlineRegistrationScreen();
           } else {
-            return const VehicleInformationScreen();
+            return const SubscriptionHistory();
           }
-        case 12:
-          return Constant.isVerifyDocument == true ? const VehicleInformationScreen() : const SettingScreen();
-        case 13:
-          return Constant.isVerifyDocument == true ? const SettingScreen() : const SubscriptionHistory();
-        case 14:
+        case 11:
           return Constant.isVerifyDocument == true ? const SubscriptionHistory() : const Text("Error");
         default:
           return const Text("Error");
@@ -124,24 +114,14 @@ class DashBoardController extends GetxController {
   RxInt selectedDrawerIndex = 0.obs;
 
   onSelectItem(int index) async {
-    if (Constant.isSubscriptionModelApplied == true) {
-      // Logout is at index 17 (with verify doc) or 16 (without)
-      final logoutIndex = Constant.isVerifyDocument == true ? 17 : 16;
-      if (index == logoutIndex) {
-        await FirebaseAuth.instance.signOut();
-        Get.offAll(const LoginScreen());
-      } else {
-        selectedDrawerIndex.value = index;
-      }
+    // Ola/Uber Style - Simplified logout index calculation
+    // Logout is always at the last index in drawerItems
+    final logoutIndex = drawerItems.length - 1;
+    if (index == logoutIndex) {
+      await FirebaseAuth.instance.signOut();
+      Get.offAll(const LoginScreen());
     } else {
-      // Logout is at index 16 (with verify doc) or 15 (without)
-      final logoutIndex = Constant.isVerifyDocument == true ? 16 : 15;
-      if (index == logoutIndex) {
-        await FirebaseAuth.instance.signOut();
-        Get.offAll(const LoginScreen());
-      } else {
-        selectedDrawerIndex.value = index;
-      }
+      selectedDrawerIndex.value = index;
     }
 
     Get.back();
@@ -156,48 +136,40 @@ class DashBoardController extends GetxController {
   }
 
   setDrawerList() {
+    // Ola/Uber Style Simplified Menu - No Duplicates
+    // Each feature in ONE place only
     if (Constant.isSubscriptionModelApplied == true) {
       drawerItems.value = [
-        DrawerItem('City'.tr, "assets/icons/ic_city.svg"),
-        // DrawerItem('Rides'.tr, "assets/icons/ic_order.svg"),
-        DrawerItem('OutStation'.tr, "assets/icons/ic_intercity.svg"),
-        // DrawerItem('OutStation Rides'.tr, "assets/icons/ic_order.svg"),
-        DrawerItem('Freight'.tr, "assets/icons/ic_freight.svg"),
-        DrawerItem('My Wallet'.tr, "assets/icons/ic_wallet.svg"),
-        DrawerItem('Earnings'.tr, "assets/icons/ic_wallet.svg"),
-        DrawerItem('Bank Details'.tr, "assets/icons/ic_profile.svg"),
-        DrawerItem('Inbox'.tr, "assets/icons/ic_inbox.svg"),
-        DrawerItem('Notifications'.tr, "assets/icons/ic_inbox.svg"),
-        DrawerItem('Profile'.tr, "assets/icons/ic_profile.svg"),
-        DrawerItem('Performance'.tr, "assets/icons/ic_settings.svg"),
-        DrawerItem('Shift Management'.tr, "assets/icons/ic_settings.svg"),
-        if (Constant.isVerifyDocument == true) DrawerItem('Online Registration'.tr, "assets/icons/ic_document.svg"),
-        DrawerItem('Vehicle Information'.tr, "assets/icons/ic_city.svg"),
-        DrawerItem('Settings'.tr, "assets/icons/ic_settings.svg"),
-        DrawerItem('Subscription'.tr, "assets/icons/ic_subscription.svg"),
-        DrawerItem('Subscription History'.tr, "assets/icons/ic_subscription_history.svg"),
-        DrawerItem('Log out'.tr, "assets/icons/ic_logout.svg"),
+        DrawerItem('City'.tr, "assets/icons/ic_city.svg"), // index 0
+        DrawerItem('OutStation'.tr, "assets/icons/ic_intercity.svg"), // index 1
+        DrawerItem('Freight'.tr, "assets/icons/ic_freight.svg"), // index 2
+        DrawerItem('Earnings'.tr, "assets/icons/ic_wallet.svg"), // index 3 - Main CTA: Cash Out
+        DrawerItem('Wallet'.tr, "assets/icons/ic_wallet.svg"), // index 4 - Main CTA: Add Money, Transfer to Bank
+        DrawerItem('Safety'.tr, "assets/icons/ic_settings.svg"), // index 5 - Main CTA: Emergency SOS (NEW - to be created)
+        DrawerItem('Help & Support'.tr, "assets/icons/ic_inbox.svg"), // index 6 - Main CTA: Report Issue, Chat (NEW - to be created)
+        DrawerItem('Profile'.tr, "assets/icons/ic_profile.svg"), // index 7 - Main CTA: Upload Photo, Edit Info (includes Vehicle Info, Performance)
+        DrawerItem('Settings'.tr, "assets/icons/ic_settings.svg"), // index 8 - Main CTA: Navigation Preference (includes Notifications, Shift Management)
+        DrawerItem('Refer & Earn'.tr, "assets/icons/ic_settings.svg"), // index 9 - Main CTA: Share Link (NEW - to be created)
+        if (Constant.isVerifyDocument == true) DrawerItem('Online Registration'.tr, "assets/icons/ic_document.svg"), // index 10 (if verify doc)
+        DrawerItem('Subscription'.tr, "assets/icons/ic_subscription.svg"), // index 10/11
+        DrawerItem('Subscription History'.tr, "assets/icons/ic_subscription_history.svg"), // index 11/12
+        DrawerItem('Log out'.tr, "assets/icons/ic_logout.svg"), // index 12/13/14
       ];
     } else {
       drawerItems.value = [
-        DrawerItem('City'.tr, "assets/icons/ic_city.svg"),
-        // DrawerItem('Rides'.tr, "assets/icons/ic_order.svg"),
-        DrawerItem('OutStation'.tr, "assets/icons/ic_intercity.svg"),
-        // DrawerItem('OutStation Rides'.tr, "assets/icons/ic_order.svg"),
-        DrawerItem('Freight'.tr, "assets/icons/ic_freight.svg"),
-        DrawerItem('My Wallet'.tr, "assets/icons/ic_wallet.svg"),
-        DrawerItem('Earnings'.tr, "assets/icons/ic_wallet.svg"),
-        DrawerItem('Bank Details'.tr, "assets/icons/ic_profile.svg"),
-        DrawerItem('Inbox'.tr, "assets/icons/ic_inbox.svg"),
-        DrawerItem('Notifications'.tr, "assets/icons/ic_inbox.svg"),
-        DrawerItem('Profile'.tr, "assets/icons/ic_profile.svg"),
-        DrawerItem('Performance'.tr, "assets/icons/ic_settings.svg"),
-        DrawerItem('Shift Management'.tr, "assets/icons/ic_settings.svg"),
-        if (Constant.isVerifyDocument == true) DrawerItem('Online Registration'.tr, "assets/icons/ic_document.svg"),
-        DrawerItem('Vehicle Information'.tr, "assets/icons/ic_city.svg"),
-        DrawerItem('Settings'.tr, "assets/icons/ic_settings.svg"),
-        DrawerItem('Subscription History'.tr, "assets/icons/ic_subscription_history.svg"),
-        DrawerItem('Log out'.tr, "assets/icons/ic_logout.svg"),
+        DrawerItem('City'.tr, "assets/icons/ic_city.svg"), // index 0
+        DrawerItem('OutStation'.tr, "assets/icons/ic_intercity.svg"), // index 1
+        DrawerItem('Freight'.tr, "assets/icons/ic_freight.svg"), // index 2
+        DrawerItem('Earnings'.tr, "assets/icons/ic_wallet.svg"), // index 3 - Main CTA: Cash Out
+        DrawerItem('Wallet'.tr, "assets/icons/ic_wallet.svg"), // index 4 - Main CTA: Add Money, Transfer to Bank
+        DrawerItem('Safety'.tr, "assets/icons/ic_settings.svg"), // index 5 - Main CTA: Emergency SOS (NEW - to be created)
+        DrawerItem('Help & Support'.tr, "assets/icons/ic_inbox.svg"), // index 6 - Main CTA: Report Issue, Chat (NEW - to be created)
+        DrawerItem('Profile'.tr, "assets/icons/ic_profile.svg"), // index 7 - Main CTA: Upload Photo, Edit Info (includes Vehicle Info, Performance)
+        DrawerItem('Settings'.tr, "assets/icons/ic_settings.svg"), // index 8 - Main CTA: Navigation Preference (includes Notifications, Shift Management)
+        DrawerItem('Refer & Earn'.tr, "assets/icons/ic_settings.svg"), // index 9 - Main CTA: Share Link (NEW - to be created)
+        if (Constant.isVerifyDocument == true) DrawerItem('Online Registration'.tr, "assets/icons/ic_document.svg"), // index 10 (if verify doc)
+        DrawerItem('Subscription History'.tr, "assets/icons/ic_subscription_history.svg"), // index 10/11
+        DrawerItem('Log out'.tr, "assets/icons/ic_logout.svg"), // index 11/12/13
       ];
     }
   }

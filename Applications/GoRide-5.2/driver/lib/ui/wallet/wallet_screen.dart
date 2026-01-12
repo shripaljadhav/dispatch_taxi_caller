@@ -2,12 +2,12 @@
 import 'package:driver/constant/constant.dart';
 import 'package:driver/constant/show_toast_dialog.dart';
 import 'package:driver/controller/wallet_controller.dart';
-import 'package:driver/model/intercity_order_model.dart';
-import 'package:driver/model/order_model.dart';
 import 'package:driver/model/wallet_transaction_model.dart';
 import 'package:driver/model/withdraw_model.dart';
 import 'package:driver/payment/createRazorPayOrderModel.dart';
 import 'package:driver/payment/rozorpayConroller.dart';
+import 'package:driver/services/api_repository.dart';
+import 'package:driver/services/api_service.dart';
 import 'package:driver/themes/app_colors.dart';
 import 'package:driver/themes/button_them.dart';
 import 'package:driver/themes/responsive.dart';
@@ -16,8 +16,6 @@ import 'package:driver/ui/order_intercity_screen/complete_intecity_order_screen.
 import 'package:driver/ui/order_screen/complete_order_screen.dart';
 import 'package:driver/ui/withdraw_history/withdraw_history_screen.dart';
 import 'package:driver/utils/DarkThemeProvider.dart';
-import 'package:driver/services/api_repository.dart';
-import 'package:driver/services/api_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -58,11 +56,20 @@ class WalletScreen extends StatelessWidget {
                                   children: [
                                     Text(
                                       "Total Balance".tr,
-                                      style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 16),
+                                      style: GoogleFonts.poppins(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 16),
                                     ),
                                     Text(
-                                      Constant.amountShow(amount: controller.driverUserModel.value.walletAmount.toString()),
-                                      style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 24),
+                                      Constant.amountShow(
+                                          amount: controller.driverUserModel
+                                              .value.walletAmount
+                                              .toString()),
+                                      style: GoogleFonts.poppins(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 24),
                                     ),
                                   ],
                                 ),
@@ -79,11 +86,14 @@ class WalletScreen extends StatelessWidget {
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(30),
                                   ),
-                                  color: themeChange.getThem() ? AppColors.darkModePrimary : Colors.white,
+                                  color: themeChange.getThem()
+                                      ? AppColors.darkModePrimary
+                                      : Colors.white,
                                   child: Text(
                                     "Topup Wallet".tr.toUpperCase(),
                                     textAlign: TextAlign.center,
-                                    style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                                    style: GoogleFonts.poppins(
+                                        fontWeight: FontWeight.w600),
                                   ),
                                 ),
                               ),
@@ -94,62 +104,113 @@ class WalletScreen extends StatelessWidget {
                       Expanded(
                         child: Container(
                           decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.background, borderRadius: const BorderRadius.only(topLeft: Radius.circular(25), topRight: Radius.circular(25))),
+                              color: Theme.of(context).colorScheme.background,
+                              borderRadius: const BorderRadius.only(
+                                  topLeft: Radius.circular(25),
+                                  topRight: Radius.circular(25))),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                             child: controller.transactionList.isEmpty
                                 ? Center(child: Text("No transaction found".tr))
                                 : ListView.builder(
-                                    itemCount: controller.transactionList.length,
+                                    itemCount:
+                                        controller.transactionList.length,
                                     itemBuilder: (context, index) {
-                                      WalletTransactionModel walletTransactionModel = controller.transactionList[index];
+                                      WalletTransactionModel
+                                          walletTransactionModel =
+                                          controller.transactionList[index];
                                       return InkWell(
                                         onTap: () async {
-                                          if (walletTransactionModel.orderType == "city") {
-                                            final order = await ApiRepository().getOrderById(walletTransactionModel.transactionId.toString());
+                                          if (walletTransactionModel
+                                                  .orderType ==
+                                              "city") {
+                                            final order = await ApiRepository()
+                                                .getOrderById(
+                                                    walletTransactionModel
+                                                        .transactionId
+                                                        .toString());
                                             if (order != null) {
-                                              Get.to(const CompleteOrderScreen(), arguments: {
-                                                "orderModel": order,
-                                              });
+                                              Get.to(
+                                                  const CompleteOrderScreen(),
+                                                  arguments: {
+                                                    "orderModel": order,
+                                                  });
                                             }
-                                          } else if (walletTransactionModel.orderType == "intercity") {
-                                            final order = await ApiRepository().getIntercityOrderById(walletTransactionModel.transactionId.toString());
+                                          } else if (walletTransactionModel
+                                                  .orderType ==
+                                              "intercity") {
+                                            final order = await ApiRepository()
+                                                .getIntercityOrderById(
+                                                    walletTransactionModel
+                                                        .transactionId
+                                                        .toString());
                                             if (order != null) {
-                                              Get.to(const CompleteIntercityOrderScreen(), arguments: {
-                                                "orderModel": order,
-                                              });
+                                              Get.to(
+                                                  const CompleteIntercityOrderScreen(),
+                                                  arguments: {
+                                                    "orderModel": order,
+                                                  });
                                             }
                                           } else {
-                                            showTransactionDetails(context: context, walletTransactionModel: walletTransactionModel);
+                                            showTransactionDetails(
+                                                context: context,
+                                                walletTransactionModel:
+                                                    walletTransactionModel);
                                           }
                                         },
                                         child: Padding(
                                           padding: const EdgeInsets.all(8.0),
                                           child: Container(
                                               decoration: BoxDecoration(
-                                                color: themeChange.getThem() ? AppColors.darkContainerBackground : AppColors.containerBackground,
-                                                borderRadius: const BorderRadius.all(Radius.circular(10)),
-                                                border: Border.all(color: themeChange.getThem() ? AppColors.darkContainerBorder : AppColors.containerBorder, width: 0.5),
+                                                color: themeChange.getThem()
+                                                    ? AppColors
+                                                        .darkContainerBackground
+                                                    : AppColors
+                                                        .containerBackground,
+                                                borderRadius:
+                                                    const BorderRadius.all(
+                                                        Radius.circular(10)),
+                                                border: Border.all(
+                                                    color: themeChange.getThem()
+                                                        ? AppColors
+                                                            .darkContainerBorder
+                                                        : AppColors
+                                                            .containerBorder,
+                                                    width: 0.5),
                                                 boxShadow: themeChange.getThem()
                                                     ? null
                                                     : [
                                                         BoxShadow(
-                                                          color: Colors.grey.withOpacity(0.5),
+                                                          color: Colors.grey
+                                                              .withOpacity(0.5),
                                                           blurRadius: 8,
-                                                          offset: const Offset(0, 2), // changes position of shadow
+                                                          offset: const Offset(
+                                                              0,
+                                                              2), // changes position of shadow
                                                         ),
                                                       ],
                                               ),
                                               child: Padding(
-                                                padding: const EdgeInsets.all(8.0),
+                                                padding:
+                                                    const EdgeInsets.all(8.0),
                                                 child: Row(
-                                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.center,
                                                   children: [
                                                     Container(
-                                                        decoration: BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.circular(50)),
+                                                        decoration: BoxDecoration(
+                                                            color: AppColors
+                                                                .lightGray,
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        50)),
                                                         child: Padding(
-                                                          padding: const EdgeInsets.all(12.0),
-                                                          child: SvgPicture.asset(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .all(12.0),
+                                                          child:
+                                                              SvgPicture.asset(
                                                             'assets/icons/ic_wallet.svg',
                                                             width: 24,
                                                             color: Colors.black,
@@ -160,27 +221,48 @@ class WalletScreen extends StatelessWidget {
                                                     ),
                                                     Expanded(
                                                       child: Column(
-                                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
                                                         children: [
                                                           Row(
                                                             children: [
                                                               Expanded(
                                                                 child: Text(
-                                                                  Constant.dateFormatTimestamp(walletTransactionModel.createdDate),
-                                                                  style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                                                                  Constant.dateFormatTimestamp(
+                                                                      walletTransactionModel
+                                                                          .createdDate),
+                                                                  style: GoogleFonts.poppins(
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w600),
                                                                 ),
                                                               ),
                                                               Text(
                                                                 "${Constant.IsNegative(double.parse(walletTransactionModel.amount.toString())) ? "(-" : "+"}${Constant.amountShow(amount: walletTransactionModel.amount.toString().replaceAll("-", ""))}${Constant.IsNegative(double.parse(walletTransactionModel.amount.toString())) ? ")" : ""}",
                                                                 style: GoogleFonts.poppins(
-                                                                    fontWeight: FontWeight.w600,
-                                                                    color: Constant.IsNegative(double.parse(walletTransactionModel.amount.toString())) ? Colors.red : Colors.green),
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600,
+                                                                    color: Constant.IsNegative(double.parse(walletTransactionModel
+                                                                            .amount
+                                                                            .toString()))
+                                                                        ? Colors
+                                                                            .red
+                                                                        : Colors
+                                                                            .green),
                                                               ),
                                                             ],
                                                           ),
                                                           Text(
-                                                            walletTransactionModel.note.toString(),
-                                                            style: GoogleFonts.poppins(fontWeight: FontWeight.w400),
+                                                            walletTransactionModel
+                                                                .note
+                                                                .toString(),
+                                                            style: GoogleFonts
+                                                                .poppins(
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w400),
                                                           ),
                                                         ],
                                                       ),
@@ -206,16 +288,22 @@ class WalletScreen extends StatelessWidget {
                       context,
                       title: "withdraw".tr,
                       onPress: () async {
-                        if (double.parse(controller.driverUserModel.value.walletAmount.toString()) <= 0) {
+                        if (double.parse(controller
+                                .driverUserModel.value.walletAmount
+                                .toString()) <=
+                            0) {
                           ShowToastDialog.showToast("Insufficient balance".tr);
                         } else {
                           ShowToastDialog.showLoader("Please wait".tr);
-                          final bankDetails = await ApiRepository().getBankDetails();
+                          final bankDetails =
+                              await ApiRepository().getBankDetails();
                           ShowToastDialog.closeLoader();
                           if (bankDetails != null) {
                             withdrawAmountBottomSheet(context, controller);
                           } else {
-                            ShowToastDialog.showToast("Your bank details is not available.Please add bank details".tr);
+                            ShowToastDialog.showToast(
+                                "Your bank details is not available.Please add bank details"
+                                    .tr);
                           }
                         }
                       },
@@ -229,7 +317,7 @@ class WalletScreen extends StatelessWidget {
                       context,
                       title: "Withdrawal history".tr,
                       onPress: () {
-                        Get.to(const WithDrawHistoryScreen());
+                        Get.to(WithDrawHistoryScreen());
                       },
                     ),
                   )
@@ -242,7 +330,9 @@ class WalletScreen extends StatelessWidget {
 
   paymentMethodDialog(BuildContext context, WalletController controller) {
     return showModalBottomSheet(
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.only(topRight: Radius.circular(30), topLeft: Radius.circular(30))),
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.only(
+                topRight: Radius.circular(30), topLeft: Radius.circular(30))),
         context: context,
         isScrollControlled: true,
         isDismissible: false,
@@ -254,7 +344,8 @@ class WalletScreen extends StatelessWidget {
             child: StatefulBuilder(builder: (context1, setState) {
               return Obx(
                 () => Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10.0, vertical: 10),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -285,7 +376,8 @@ class WalletScreen extends StatelessWidget {
                               children: [
                                 Text(
                                   "Add Topup Amount".tr,
-                                  style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                                  style: GoogleFonts.poppins(
+                                      fontWeight: FontWeight.w600),
                                 ),
                                 const SizedBox(
                                   height: 5,
@@ -295,7 +387,8 @@ class WalletScreen extends StatelessWidget {
                                   hintText: 'Enter Amount'.tr,
                                   controller: controller.amountController.value,
                                   inputFormatters: <TextInputFormatter>[
-                                    FilteringTextInputFormatter.allow(RegExp(r'[0-9*]')),
+                                    FilteringTextInputFormatter.allow(
+                                        RegExp(r'[0-9*]')),
                                   ],
                                 ),
                                 const SizedBox(
@@ -303,10 +396,13 @@ class WalletScreen extends StatelessWidget {
                                 ),
                                 Text(
                                   "Select Payment Option".tr,
-                                  style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                                  style: GoogleFonts.poppins(
+                                      fontWeight: FontWeight.w600),
                                 ),
                                 Visibility(
-                                  visible: controller.paymentModel.value.strip!.enable == true,
+                                  visible: controller
+                                          .paymentModel.value.strip!.enable ==
+                                      true,
                                   child: Obx(
                                     () => Column(
                                       children: [
@@ -315,30 +411,60 @@ class WalletScreen extends StatelessWidget {
                                         ),
                                         InkWell(
                                           onTap: () {
-                                            controller.selectedPaymentMethod.value = controller.paymentModel.value.strip!.name.toString();
+                                            controller.selectedPaymentMethod
+                                                    .value =
+                                                controller.paymentModel.value
+                                                    .strip!.name
+                                                    .toString();
                                           },
                                           child: Container(
                                             decoration: BoxDecoration(
-                                              borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                              borderRadius:
+                                                  const BorderRadius.all(
+                                                      Radius.circular(10)),
                                               border: Border.all(
-                                                  color: controller.selectedPaymentMethod.value == controller.paymentModel.value.strip!.name.toString()
+                                                  color: controller
+                                                              .selectedPaymentMethod
+                                                              .value ==
+                                                          controller
+                                                              .paymentModel
+                                                              .value
+                                                              .strip!
+                                                              .name
+                                                              .toString()
                                                       ? themeChange.getThem()
-                                                          ? AppColors.darkModePrimary
+                                                          ? AppColors
+                                                              .darkModePrimary
                                                           : AppColors.primary
-                                                      : AppColors.textFieldBorder,
+                                                      : AppColors
+                                                          .textFieldBorder,
                                                   width: 1),
                                             ),
                                             child: Padding(
-                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 10),
                                               child: Row(
                                                 children: [
                                                   Container(
                                                     height: 40,
                                                     width: 80,
-                                                    decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                    decoration:
+                                                        const BoxDecoration(
+                                                            color: AppColors
+                                                                .lightGray,
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .all(Radius
+                                                                        .circular(
+                                                                            5))),
                                                     child: Padding(
-                                                      padding: const EdgeInsets.all(8.0),
-                                                      child: Image.asset('assets/images/stripe.png'),
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                              8.0),
+                                                      child: Image.asset(
+                                                          'assets/images/stripe.png'),
                                                     ),
                                                   ),
                                                   const SizedBox(
@@ -346,16 +472,38 @@ class WalletScreen extends StatelessWidget {
                                                   ),
                                                   Expanded(
                                                     child: Text(
-                                                      controller.paymentModel.value.strip!.name.toString(),
-                                                      style: GoogleFonts.poppins(),
+                                                      controller.paymentModel
+                                                          .value.strip!.name
+                                                          .toString(),
+                                                      style:
+                                                          GoogleFonts.poppins(),
                                                     ),
                                                   ),
                                                   Radio(
-                                                    value: controller.paymentModel.value.strip!.name.toString(),
-                                                    groupValue: controller.selectedPaymentMethod.value,
-                                                    activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                    value: controller
+                                                        .paymentModel
+                                                        .value
+                                                        .strip!
+                                                        .name
+                                                        .toString(),
+                                                    groupValue: controller
+                                                        .selectedPaymentMethod
+                                                        .value,
+                                                    activeColor:
+                                                        themeChange.getThem()
+                                                            ? AppColors
+                                                                .darkModePrimary
+                                                            : AppColors.primary,
                                                     onChanged: (value) {
-                                                      controller.selectedPaymentMethod.value = controller.paymentModel.value.strip!.name.toString();
+                                                      controller
+                                                              .selectedPaymentMethod
+                                                              .value =
+                                                          controller
+                                                              .paymentModel
+                                                              .value
+                                                              .strip!
+                                                              .name
+                                                              .toString();
                                                     },
                                                   )
                                                 ],
@@ -368,7 +516,9 @@ class WalletScreen extends StatelessWidget {
                                   ),
                                 ),
                                 Visibility(
-                                  visible: controller.paymentModel.value.paypal!.enable == true,
+                                  visible: controller
+                                          .paymentModel.value.paypal!.enable ==
+                                      true,
                                   child: Column(
                                     children: [
                                       const SizedBox(
@@ -376,30 +526,54 @@ class WalletScreen extends StatelessWidget {
                                       ),
                                       InkWell(
                                         onTap: () {
-                                          controller.selectedPaymentMethod.value = controller.paymentModel.value.paypal!.name.toString();
+                                          controller
+                                                  .selectedPaymentMethod.value =
+                                              controller.paymentModel.value
+                                                  .paypal!.name
+                                                  .toString();
                                         },
                                         child: Container(
                                           decoration: BoxDecoration(
-                                            borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                            borderRadius:
+                                                const BorderRadius.all(
+                                                    Radius.circular(10)),
                                             border: Border.all(
-                                                color: controller.selectedPaymentMethod.value == controller.paymentModel.value.paypal!.name.toString()
+                                                color: controller
+                                                            .selectedPaymentMethod
+                                                            .value ==
+                                                        controller.paymentModel
+                                                            .value.paypal!.name
+                                                            .toString()
                                                     ? themeChange.getThem()
-                                                        ? AppColors.darkModePrimary
+                                                        ? AppColors
+                                                            .darkModePrimary
                                                         : AppColors.primary
                                                     : AppColors.textFieldBorder,
                                                 width: 1),
                                           ),
                                           child: Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 10, vertical: 10),
                                             child: Row(
                                               children: [
                                                 Container(
                                                   height: 40,
                                                   width: 80,
-                                                  decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                          color: AppColors
+                                                              .lightGray,
+                                                          borderRadius:
+                                                              BorderRadius.all(
+                                                                  Radius
+                                                                      .circular(
+                                                                          5))),
                                                   child: Padding(
-                                                    padding: const EdgeInsets.all(8.0),
-                                                    child: Image.asset('assets/images/paypal.png'),
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                            8.0),
+                                                    child: Image.asset(
+                                                        'assets/images/paypal.png'),
                                                   ),
                                                 ),
                                                 const SizedBox(
@@ -407,16 +581,32 @@ class WalletScreen extends StatelessWidget {
                                                 ),
                                                 Expanded(
                                                   child: Text(
-                                                    controller.paymentModel.value.paypal!.name.toString(),
-                                                    style: GoogleFonts.poppins(),
+                                                    controller.paymentModel
+                                                        .value.paypal!.name
+                                                        .toString(),
+                                                    style:
+                                                        GoogleFonts.poppins(),
                                                   ),
                                                 ),
                                                 Radio(
-                                                  value: controller.paymentModel.value.paypal!.name.toString(),
-                                                  groupValue: controller.selectedPaymentMethod.value,
-                                                  activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                  value: controller.paymentModel
+                                                      .value.paypal!.name
+                                                      .toString(),
+                                                  groupValue: controller
+                                                      .selectedPaymentMethod
+                                                      .value,
+                                                  activeColor:
+                                                      themeChange.getThem()
+                                                          ? AppColors
+                                                              .darkModePrimary
+                                                          : AppColors.primary,
                                                   onChanged: (value) {
-                                                    controller.selectedPaymentMethod.value = controller.paymentModel.value.paypal!.name.toString();
+                                                    controller
+                                                            .selectedPaymentMethod
+                                                            .value =
+                                                        controller.paymentModel
+                                                            .value.paypal!.name
+                                                            .toString();
                                                   },
                                                 )
                                               ],
@@ -428,7 +618,9 @@ class WalletScreen extends StatelessWidget {
                                   ),
                                 ),
                                 Visibility(
-                                  visible: controller.paymentModel.value.payStack!.enable == true,
+                                  visible: controller.paymentModel.value
+                                          .payStack!.enable ==
+                                      true,
                                   child: Column(
                                     children: [
                                       const SizedBox(
@@ -436,30 +628,57 @@ class WalletScreen extends StatelessWidget {
                                       ),
                                       InkWell(
                                         onTap: () {
-                                          controller.selectedPaymentMethod.value = controller.paymentModel.value.payStack!.name.toString();
+                                          controller
+                                                  .selectedPaymentMethod.value =
+                                              controller.paymentModel.value
+                                                  .payStack!.name
+                                                  .toString();
                                         },
                                         child: Container(
                                           decoration: BoxDecoration(
-                                            borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                            borderRadius:
+                                                const BorderRadius.all(
+                                                    Radius.circular(10)),
                                             border: Border.all(
-                                                color: controller.selectedPaymentMethod.value == controller.paymentModel.value.payStack!.name.toString()
+                                                color: controller
+                                                            .selectedPaymentMethod
+                                                            .value ==
+                                                        controller
+                                                            .paymentModel
+                                                            .value
+                                                            .payStack!
+                                                            .name
+                                                            .toString()
                                                     ? themeChange.getThem()
-                                                        ? AppColors.darkModePrimary
+                                                        ? AppColors
+                                                            .darkModePrimary
                                                         : AppColors.primary
                                                     : AppColors.textFieldBorder,
                                                 width: 1),
                                           ),
                                           child: Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 10, vertical: 10),
                                             child: Row(
                                               children: [
                                                 Container(
                                                   height: 40,
                                                   width: 80,
-                                                  decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                          color: AppColors
+                                                              .lightGray,
+                                                          borderRadius:
+                                                              BorderRadius.all(
+                                                                  Radius
+                                                                      .circular(
+                                                                          5))),
                                                   child: Padding(
-                                                    padding: const EdgeInsets.all(8.0),
-                                                    child: Image.asset('assets/images/paystack.png'),
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                            8.0),
+                                                    child: Image.asset(
+                                                        'assets/images/paystack.png'),
                                                   ),
                                                 ),
                                                 const SizedBox(
@@ -467,16 +686,35 @@ class WalletScreen extends StatelessWidget {
                                                 ),
                                                 Expanded(
                                                   child: Text(
-                                                    controller.paymentModel.value.payStack!.name.toString(),
-                                                    style: GoogleFonts.poppins(),
+                                                    controller.paymentModel
+                                                        .value.payStack!.name
+                                                        .toString(),
+                                                    style:
+                                                        GoogleFonts.poppins(),
                                                   ),
                                                 ),
                                                 Radio(
-                                                  value: controller.paymentModel.value.payStack!.name.toString(),
-                                                  groupValue: controller.selectedPaymentMethod.value,
-                                                  activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                  value: controller.paymentModel
+                                                      .value.payStack!.name
+                                                      .toString(),
+                                                  groupValue: controller
+                                                      .selectedPaymentMethod
+                                                      .value,
+                                                  activeColor:
+                                                      themeChange.getThem()
+                                                          ? AppColors
+                                                              .darkModePrimary
+                                                          : AppColors.primary,
                                                   onChanged: (value) {
-                                                    controller.selectedPaymentMethod.value = controller.paymentModel.value.payStack!.name.toString();
+                                                    controller
+                                                            .selectedPaymentMethod
+                                                            .value =
+                                                        controller
+                                                            .paymentModel
+                                                            .value
+                                                            .payStack!
+                                                            .name
+                                                            .toString();
                                                   },
                                                 )
                                               ],
@@ -488,7 +726,9 @@ class WalletScreen extends StatelessWidget {
                                   ),
                                 ),
                                 Visibility(
-                                  visible: controller.paymentModel.value.mercadoPago!.enable == true,
+                                  visible: controller.paymentModel.value
+                                          .mercadoPago!.enable ==
+                                      true,
                                   child: Column(
                                     children: [
                                       const SizedBox(
@@ -496,30 +736,57 @@ class WalletScreen extends StatelessWidget {
                                       ),
                                       InkWell(
                                         onTap: () {
-                                          controller.selectedPaymentMethod.value = controller.paymentModel.value.mercadoPago!.name.toString();
+                                          controller
+                                                  .selectedPaymentMethod.value =
+                                              controller.paymentModel.value
+                                                  .mercadoPago!.name
+                                                  .toString();
                                         },
                                         child: Container(
                                           decoration: BoxDecoration(
-                                            borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                            borderRadius:
+                                                const BorderRadius.all(
+                                                    Radius.circular(10)),
                                             border: Border.all(
-                                                color: controller.selectedPaymentMethod.value == controller.paymentModel.value.mercadoPago!.name.toString()
+                                                color: controller
+                                                            .selectedPaymentMethod
+                                                            .value ==
+                                                        controller
+                                                            .paymentModel
+                                                            .value
+                                                            .mercadoPago!
+                                                            .name
+                                                            .toString()
                                                     ? themeChange.getThem()
-                                                        ? AppColors.darkModePrimary
+                                                        ? AppColors
+                                                            .darkModePrimary
                                                         : AppColors.primary
                                                     : AppColors.textFieldBorder,
                                                 width: 1),
                                           ),
                                           child: Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 10, vertical: 10),
                                             child: Row(
                                               children: [
                                                 Container(
                                                   height: 40,
                                                   width: 80,
-                                                  decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                          color: AppColors
+                                                              .lightGray,
+                                                          borderRadius:
+                                                              BorderRadius.all(
+                                                                  Radius
+                                                                      .circular(
+                                                                          5))),
                                                   child: Padding(
-                                                    padding: const EdgeInsets.all(8.0),
-                                                    child: Image.asset('assets/images/mercadopago.png'),
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                            8.0),
+                                                    child: Image.asset(
+                                                        'assets/images/mercadopago.png'),
                                                   ),
                                                 ),
                                                 const SizedBox(
@@ -527,16 +794,35 @@ class WalletScreen extends StatelessWidget {
                                                 ),
                                                 Expanded(
                                                   child: Text(
-                                                    controller.paymentModel.value.mercadoPago!.name.toString(),
-                                                    style: GoogleFonts.poppins(),
+                                                    controller.paymentModel
+                                                        .value.mercadoPago!.name
+                                                        .toString(),
+                                                    style:
+                                                        GoogleFonts.poppins(),
                                                   ),
                                                 ),
                                                 Radio(
-                                                  value: controller.paymentModel.value.mercadoPago!.name.toString(),
-                                                  groupValue: controller.selectedPaymentMethod.value,
-                                                  activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                  value: controller.paymentModel
+                                                      .value.mercadoPago!.name
+                                                      .toString(),
+                                                  groupValue: controller
+                                                      .selectedPaymentMethod
+                                                      .value,
+                                                  activeColor:
+                                                      themeChange.getThem()
+                                                          ? AppColors
+                                                              .darkModePrimary
+                                                          : AppColors.primary,
                                                   onChanged: (value) {
-                                                    controller.selectedPaymentMethod.value = controller.paymentModel.value.mercadoPago!.name.toString();
+                                                    controller
+                                                            .selectedPaymentMethod
+                                                            .value =
+                                                        controller
+                                                            .paymentModel
+                                                            .value
+                                                            .mercadoPago!
+                                                            .name
+                                                            .toString();
                                                   },
                                                 )
                                               ],
@@ -548,7 +834,9 @@ class WalletScreen extends StatelessWidget {
                                   ),
                                 ),
                                 Visibility(
-                                  visible: controller.paymentModel.value.flutterWave!.enable == true,
+                                  visible: controller.paymentModel.value
+                                          .flutterWave!.enable ==
+                                      true,
                                   child: Column(
                                     children: [
                                       const SizedBox(
@@ -556,30 +844,57 @@ class WalletScreen extends StatelessWidget {
                                       ),
                                       InkWell(
                                         onTap: () {
-                                          controller.selectedPaymentMethod.value = controller.paymentModel.value.flutterWave!.name.toString();
+                                          controller
+                                                  .selectedPaymentMethod.value =
+                                              controller.paymentModel.value
+                                                  .flutterWave!.name
+                                                  .toString();
                                         },
                                         child: Container(
                                           decoration: BoxDecoration(
-                                            borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                            borderRadius:
+                                                const BorderRadius.all(
+                                                    Radius.circular(10)),
                                             border: Border.all(
-                                                color: controller.selectedPaymentMethod.value == controller.paymentModel.value.flutterWave!.name.toString()
+                                                color: controller
+                                                            .selectedPaymentMethod
+                                                            .value ==
+                                                        controller
+                                                            .paymentModel
+                                                            .value
+                                                            .flutterWave!
+                                                            .name
+                                                            .toString()
                                                     ? themeChange.getThem()
-                                                        ? AppColors.darkModePrimary
+                                                        ? AppColors
+                                                            .darkModePrimary
                                                         : AppColors.primary
                                                     : AppColors.textFieldBorder,
                                                 width: 1),
                                           ),
                                           child: Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 10, vertical: 10),
                                             child: Row(
                                               children: [
                                                 Container(
                                                   height: 40,
                                                   width: 80,
-                                                  decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                          color: AppColors
+                                                              .lightGray,
+                                                          borderRadius:
+                                                              BorderRadius.all(
+                                                                  Radius
+                                                                      .circular(
+                                                                          5))),
                                                   child: Padding(
-                                                    padding: const EdgeInsets.all(8.0),
-                                                    child: Image.asset('assets/images/flutterwave.png'),
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                            8.0),
+                                                    child: Image.asset(
+                                                        'assets/images/flutterwave.png'),
                                                   ),
                                                 ),
                                                 const SizedBox(
@@ -587,16 +902,35 @@ class WalletScreen extends StatelessWidget {
                                                 ),
                                                 Expanded(
                                                   child: Text(
-                                                    controller.paymentModel.value.flutterWave!.name.toString(),
-                                                    style: GoogleFonts.poppins(),
+                                                    controller.paymentModel
+                                                        .value.flutterWave!.name
+                                                        .toString(),
+                                                    style:
+                                                        GoogleFonts.poppins(),
                                                   ),
                                                 ),
                                                 Radio(
-                                                  value: controller.paymentModel.value.flutterWave!.name.toString(),
-                                                  groupValue: controller.selectedPaymentMethod.value,
-                                                  activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                  value: controller.paymentModel
+                                                      .value.flutterWave!.name
+                                                      .toString(),
+                                                  groupValue: controller
+                                                      .selectedPaymentMethod
+                                                      .value,
+                                                  activeColor:
+                                                      themeChange.getThem()
+                                                          ? AppColors
+                                                              .darkModePrimary
+                                                          : AppColors.primary,
                                                   onChanged: (value) {
-                                                    controller.selectedPaymentMethod.value = controller.paymentModel.value.flutterWave!.name.toString();
+                                                    controller
+                                                            .selectedPaymentMethod
+                                                            .value =
+                                                        controller
+                                                            .paymentModel
+                                                            .value
+                                                            .flutterWave!
+                                                            .name
+                                                            .toString();
                                                   },
                                                 )
                                               ],
@@ -608,7 +942,9 @@ class WalletScreen extends StatelessWidget {
                                   ),
                                 ),
                                 Visibility(
-                                  visible: controller.paymentModel.value.payfast!.enable == true,
+                                  visible: controller
+                                          .paymentModel.value.payfast!.enable ==
+                                      true,
                                   child: Column(
                                     children: [
                                       const SizedBox(
@@ -616,30 +952,54 @@ class WalletScreen extends StatelessWidget {
                                       ),
                                       InkWell(
                                         onTap: () {
-                                          controller.selectedPaymentMethod.value = controller.paymentModel.value.payfast!.name.toString();
+                                          controller
+                                                  .selectedPaymentMethod.value =
+                                              controller.paymentModel.value
+                                                  .payfast!.name
+                                                  .toString();
                                         },
                                         child: Container(
                                           decoration: BoxDecoration(
-                                            borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                            borderRadius:
+                                                const BorderRadius.all(
+                                                    Radius.circular(10)),
                                             border: Border.all(
-                                                color: controller.selectedPaymentMethod.value == controller.paymentModel.value.payfast!.name.toString()
+                                                color: controller
+                                                            .selectedPaymentMethod
+                                                            .value ==
+                                                        controller.paymentModel
+                                                            .value.payfast!.name
+                                                            .toString()
                                                     ? themeChange.getThem()
-                                                        ? AppColors.darkModePrimary
+                                                        ? AppColors
+                                                            .darkModePrimary
                                                         : AppColors.primary
                                                     : AppColors.textFieldBorder,
                                                 width: 1),
                                           ),
                                           child: Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 10, vertical: 10),
                                             child: Row(
                                               children: [
                                                 Container(
                                                   height: 40,
                                                   width: 80,
-                                                  decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                          color: AppColors
+                                                              .lightGray,
+                                                          borderRadius:
+                                                              BorderRadius.all(
+                                                                  Radius
+                                                                      .circular(
+                                                                          5))),
                                                   child: Padding(
-                                                    padding: const EdgeInsets.all(8.0),
-                                                    child: Image.asset('assets/images/payfast.png'),
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                            8.0),
+                                                    child: Image.asset(
+                                                        'assets/images/payfast.png'),
                                                   ),
                                                 ),
                                                 const SizedBox(
@@ -647,16 +1007,32 @@ class WalletScreen extends StatelessWidget {
                                                 ),
                                                 Expanded(
                                                   child: Text(
-                                                    controller.paymentModel.value.payfast!.name.toString(),
-                                                    style: GoogleFonts.poppins(),
+                                                    controller.paymentModel
+                                                        .value.payfast!.name
+                                                        .toString(),
+                                                    style:
+                                                        GoogleFonts.poppins(),
                                                   ),
                                                 ),
                                                 Radio(
-                                                  value: controller.paymentModel.value.payfast!.name.toString(),
-                                                  groupValue: controller.selectedPaymentMethod.value,
-                                                  activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                  value: controller.paymentModel
+                                                      .value.payfast!.name
+                                                      .toString(),
+                                                  groupValue: controller
+                                                      .selectedPaymentMethod
+                                                      .value,
+                                                  activeColor:
+                                                      themeChange.getThem()
+                                                          ? AppColors
+                                                              .darkModePrimary
+                                                          : AppColors.primary,
                                                   onChanged: (value) {
-                                                    controller.selectedPaymentMethod.value = controller.paymentModel.value.payfast!.name.toString();
+                                                    controller
+                                                            .selectedPaymentMethod
+                                                            .value =
+                                                        controller.paymentModel
+                                                            .value.payfast!.name
+                                                            .toString();
                                                   },
                                                 )
                                               ],
@@ -668,7 +1044,9 @@ class WalletScreen extends StatelessWidget {
                                   ),
                                 ),
                                 Visibility(
-                                  visible: controller.paymentModel.value.paytm!.enable == true,
+                                  visible: controller
+                                          .paymentModel.value.paytm!.enable ==
+                                      true,
                                   child: Column(
                                     children: [
                                       const SizedBox(
@@ -676,30 +1054,54 @@ class WalletScreen extends StatelessWidget {
                                       ),
                                       InkWell(
                                         onTap: () {
-                                          controller.selectedPaymentMethod.value = controller.paymentModel.value.paytm!.name.toString();
+                                          controller
+                                                  .selectedPaymentMethod.value =
+                                              controller.paymentModel.value
+                                                  .paytm!.name
+                                                  .toString();
                                         },
                                         child: Container(
                                           decoration: BoxDecoration(
-                                            borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                            borderRadius:
+                                                const BorderRadius.all(
+                                                    Radius.circular(10)),
                                             border: Border.all(
-                                                color: controller.selectedPaymentMethod.value == controller.paymentModel.value.paytm!.name.toString()
+                                                color: controller
+                                                            .selectedPaymentMethod
+                                                            .value ==
+                                                        controller.paymentModel
+                                                            .value.paytm!.name
+                                                            .toString()
                                                     ? themeChange.getThem()
-                                                        ? AppColors.darkModePrimary
+                                                        ? AppColors
+                                                            .darkModePrimary
                                                         : AppColors.primary
                                                     : AppColors.textFieldBorder,
                                                 width: 1),
                                           ),
                                           child: Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 10, vertical: 10),
                                             child: Row(
                                               children: [
                                                 Container(
                                                   height: 40,
                                                   width: 80,
-                                                  decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                          color: AppColors
+                                                              .lightGray,
+                                                          borderRadius:
+                                                              BorderRadius.all(
+                                                                  Radius
+                                                                      .circular(
+                                                                          5))),
                                                   child: Padding(
-                                                    padding: const EdgeInsets.all(8.0),
-                                                    child: Image.asset('assets/images/paytam.png'),
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                            8.0),
+                                                    child: Image.asset(
+                                                        'assets/images/paytam.png'),
                                                   ),
                                                 ),
                                                 const SizedBox(
@@ -707,16 +1109,32 @@ class WalletScreen extends StatelessWidget {
                                                 ),
                                                 Expanded(
                                                   child: Text(
-                                                    controller.paymentModel.value.paytm!.name.toString(),
-                                                    style: GoogleFonts.poppins(),
+                                                    controller.paymentModel
+                                                        .value.paytm!.name
+                                                        .toString(),
+                                                    style:
+                                                        GoogleFonts.poppins(),
                                                   ),
                                                 ),
                                                 Radio(
-                                                  value: controller.paymentModel.value.paytm!.name.toString(),
-                                                  groupValue: controller.selectedPaymentMethod.value,
-                                                  activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                  value: controller.paymentModel
+                                                      .value.paytm!.name
+                                                      .toString(),
+                                                  groupValue: controller
+                                                      .selectedPaymentMethod
+                                                      .value,
+                                                  activeColor:
+                                                      themeChange.getThem()
+                                                          ? AppColors
+                                                              .darkModePrimary
+                                                          : AppColors.primary,
                                                   onChanged: (value) {
-                                                    controller.selectedPaymentMethod.value = controller.paymentModel.value.paytm!.name.toString();
+                                                    controller
+                                                            .selectedPaymentMethod
+                                                            .value =
+                                                        controller.paymentModel
+                                                            .value.paytm!.name
+                                                            .toString();
                                                   },
                                                 )
                                               ],
@@ -728,7 +1146,9 @@ class WalletScreen extends StatelessWidget {
                                   ),
                                 ),
                                 Visibility(
-                                  visible: controller.paymentModel.value.razorpay!.enable == true,
+                                  visible: controller.paymentModel.value
+                                          .razorpay!.enable ==
+                                      true,
                                   child: Column(
                                     children: [
                                       const SizedBox(
@@ -736,30 +1156,57 @@ class WalletScreen extends StatelessWidget {
                                       ),
                                       InkWell(
                                         onTap: () {
-                                          controller.selectedPaymentMethod.value = controller.paymentModel.value.razorpay!.name.toString();
+                                          controller
+                                                  .selectedPaymentMethod.value =
+                                              controller.paymentModel.value
+                                                  .razorpay!.name
+                                                  .toString();
                                         },
                                         child: Container(
                                           decoration: BoxDecoration(
-                                            borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                            borderRadius:
+                                                const BorderRadius.all(
+                                                    Radius.circular(10)),
                                             border: Border.all(
-                                                color: controller.selectedPaymentMethod.value == controller.paymentModel.value.razorpay!.name.toString()
+                                                color: controller
+                                                            .selectedPaymentMethod
+                                                            .value ==
+                                                        controller
+                                                            .paymentModel
+                                                            .value
+                                                            .razorpay!
+                                                            .name
+                                                            .toString()
                                                     ? themeChange.getThem()
-                                                        ? AppColors.darkModePrimary
+                                                        ? AppColors
+                                                            .darkModePrimary
                                                         : AppColors.primary
                                                     : AppColors.textFieldBorder,
                                                 width: 1),
                                           ),
                                           child: Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 10, vertical: 10),
                                             child: Row(
                                               children: [
                                                 Container(
                                                   height: 40,
                                                   width: 80,
-                                                  decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                          color: AppColors
+                                                              .lightGray,
+                                                          borderRadius:
+                                                              BorderRadius.all(
+                                                                  Radius
+                                                                      .circular(
+                                                                          5))),
                                                   child: Padding(
-                                                    padding: const EdgeInsets.all(8.0),
-                                                    child: Image.asset('assets/images/razorpay.png'),
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                            8.0),
+                                                    child: Image.asset(
+                                                        'assets/images/razorpay.png'),
                                                   ),
                                                 ),
                                                 const SizedBox(
@@ -767,16 +1214,35 @@ class WalletScreen extends StatelessWidget {
                                                 ),
                                                 Expanded(
                                                   child: Text(
-                                                    controller.paymentModel.value.razorpay!.name.toString(),
-                                                    style: GoogleFonts.poppins(),
+                                                    controller.paymentModel
+                                                        .value.razorpay!.name
+                                                        .toString(),
+                                                    style:
+                                                        GoogleFonts.poppins(),
                                                   ),
                                                 ),
                                                 Radio(
-                                                  value: controller.paymentModel.value.razorpay!.name.toString(),
-                                                  groupValue: controller.selectedPaymentMethod.value,
-                                                  activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                  value: controller.paymentModel
+                                                      .value.razorpay!.name
+                                                      .toString(),
+                                                  groupValue: controller
+                                                      .selectedPaymentMethod
+                                                      .value,
+                                                  activeColor:
+                                                      themeChange.getThem()
+                                                          ? AppColors
+                                                              .darkModePrimary
+                                                          : AppColors.primary,
                                                   onChanged: (value) {
-                                                    controller.selectedPaymentMethod.value = controller.paymentModel.value.razorpay!.name.toString();
+                                                    controller
+                                                            .selectedPaymentMethod
+                                                            .value =
+                                                        controller
+                                                            .paymentModel
+                                                            .value
+                                                            .razorpay!
+                                                            .name
+                                                            .toString();
                                                   },
                                                 )
                                               ],
@@ -787,7 +1253,11 @@ class WalletScreen extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                                controller.paymentModel.value.midtrans != null && controller.paymentModel.value.midtrans!.enable == true
+                                controller.paymentModel.value.midtrans !=
+                                            null &&
+                                        controller.paymentModel.value.midtrans!
+                                                .enable ==
+                                            true
                                     ? Column(
                                         children: [
                                           const SizedBox(
@@ -795,30 +1265,59 @@ class WalletScreen extends StatelessWidget {
                                           ),
                                           InkWell(
                                             onTap: () {
-                                              controller.selectedPaymentMethod.value = controller.paymentModel.value.midtrans!.name.toString();
+                                              controller.selectedPaymentMethod
+                                                      .value =
+                                                  controller.paymentModel.value
+                                                      .midtrans!.name
+                                                      .toString();
                                             },
                                             child: Container(
                                               decoration: BoxDecoration(
-                                                borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                                borderRadius:
+                                                    const BorderRadius.all(
+                                                        Radius.circular(10)),
                                                 border: Border.all(
-                                                    color: controller.selectedPaymentMethod.value == controller.paymentModel.value.midtrans!.name.toString()
+                                                    color: controller
+                                                                .selectedPaymentMethod
+                                                                .value ==
+                                                            controller
+                                                                .paymentModel
+                                                                .value
+                                                                .midtrans!
+                                                                .name
+                                                                .toString()
                                                         ? themeChange.getThem()
-                                                            ? AppColors.darkModePrimary
+                                                            ? AppColors
+                                                                .darkModePrimary
                                                             : AppColors.primary
-                                                        : AppColors.textFieldBorder,
+                                                        : AppColors
+                                                            .textFieldBorder,
                                                     width: 1),
                                               ),
                                               child: Padding(
-                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 10),
                                                 child: Row(
                                                   children: [
                                                     Container(
                                                       height: 40,
                                                       width: 80,
-                                                      decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                      decoration: const BoxDecoration(
+                                                          color: AppColors
+                                                              .lightGray,
+                                                          borderRadius:
+                                                              BorderRadius.all(
+                                                                  Radius
+                                                                      .circular(
+                                                                          5))),
                                                       child: Padding(
-                                                        padding: const EdgeInsets.all(8.0),
-                                                        child: Image.asset('assets/images/midtrans.png'),
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(8.0),
+                                                        child: Image.asset(
+                                                            'assets/images/midtrans.png'),
                                                       ),
                                                     ),
                                                     const SizedBox(
@@ -826,16 +1325,41 @@ class WalletScreen extends StatelessWidget {
                                                     ),
                                                     Expanded(
                                                       child: Text(
-                                                        controller.paymentModel.value.midtrans!.name.toString(),
-                                                        style: GoogleFonts.poppins(),
+                                                        controller
+                                                            .paymentModel
+                                                            .value
+                                                            .midtrans!
+                                                            .name
+                                                            .toString(),
+                                                        style: GoogleFonts
+                                                            .poppins(),
                                                       ),
                                                     ),
                                                     Radio(
-                                                      value: controller.paymentModel.value.midtrans!.name.toString(),
-                                                      groupValue: controller.selectedPaymentMethod.value,
-                                                      activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                      value: controller
+                                                          .paymentModel
+                                                          .value
+                                                          .midtrans!
+                                                          .name
+                                                          .toString(),
+                                                      groupValue: controller
+                                                          .selectedPaymentMethod
+                                                          .value,
+                                                      activeColor: themeChange
+                                                              .getThem()
+                                                          ? AppColors
+                                                              .darkModePrimary
+                                                          : AppColors.primary,
                                                       onChanged: (value) {
-                                                        controller.selectedPaymentMethod.value = controller.paymentModel.value.midtrans!.name.toString();
+                                                        controller
+                                                                .selectedPaymentMethod
+                                                                .value =
+                                                            controller
+                                                                .paymentModel
+                                                                .value
+                                                                .midtrans!
+                                                                .name
+                                                                .toString();
                                                       },
                                                     )
                                                   ],
@@ -846,7 +1370,10 @@ class WalletScreen extends StatelessWidget {
                                         ],
                                       )
                                     : const SizedBox(),
-                                controller.paymentModel.value.xendit != null && controller.paymentModel.value.xendit!.enable == true
+                                controller.paymentModel.value.xendit != null &&
+                                        controller.paymentModel.value.xendit!
+                                                .enable ==
+                                            true
                                     ? Column(
                                         children: [
                                           const SizedBox(
@@ -854,30 +1381,59 @@ class WalletScreen extends StatelessWidget {
                                           ),
                                           InkWell(
                                             onTap: () {
-                                              controller.selectedPaymentMethod.value = controller.paymentModel.value.xendit!.name.toString();
+                                              controller.selectedPaymentMethod
+                                                      .value =
+                                                  controller.paymentModel.value
+                                                      .xendit!.name
+                                                      .toString();
                                             },
                                             child: Container(
                                               decoration: BoxDecoration(
-                                                borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                                borderRadius:
+                                                    const BorderRadius.all(
+                                                        Radius.circular(10)),
                                                 border: Border.all(
-                                                    color: controller.selectedPaymentMethod.value == controller.paymentModel.value.xendit!.name.toString()
+                                                    color: controller
+                                                                .selectedPaymentMethod
+                                                                .value ==
+                                                            controller
+                                                                .paymentModel
+                                                                .value
+                                                                .xendit!
+                                                                .name
+                                                                .toString()
                                                         ? themeChange.getThem()
-                                                            ? AppColors.darkModePrimary
+                                                            ? AppColors
+                                                                .darkModePrimary
                                                             : AppColors.primary
-                                                        : AppColors.textFieldBorder,
+                                                        : AppColors
+                                                            .textFieldBorder,
                                                     width: 1),
                                               ),
                                               child: Padding(
-                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 10),
                                                 child: Row(
                                                   children: [
                                                     Container(
                                                       height: 40,
                                                       width: 80,
-                                                      decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                      decoration: const BoxDecoration(
+                                                          color: AppColors
+                                                              .lightGray,
+                                                          borderRadius:
+                                                              BorderRadius.all(
+                                                                  Radius
+                                                                      .circular(
+                                                                          5))),
                                                       child: Padding(
-                                                        padding: const EdgeInsets.all(8.0),
-                                                        child: Image.asset('assets/images/xendit.png'),
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(8.0),
+                                                        child: Image.asset(
+                                                            'assets/images/xendit.png'),
                                                       ),
                                                     ),
                                                     const SizedBox(
@@ -885,16 +1441,38 @@ class WalletScreen extends StatelessWidget {
                                                     ),
                                                     Expanded(
                                                       child: Text(
-                                                        controller.paymentModel.value.xendit!.name.toString(),
-                                                        style: GoogleFonts.poppins(),
+                                                        controller.paymentModel
+                                                            .value.xendit!.name
+                                                            .toString(),
+                                                        style: GoogleFonts
+                                                            .poppins(),
                                                       ),
                                                     ),
                                                     Radio(
-                                                      value: controller.paymentModel.value.xendit!.name.toString(),
-                                                      groupValue: controller.selectedPaymentMethod.value,
-                                                      activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                      value: controller
+                                                          .paymentModel
+                                                          .value
+                                                          .xendit!
+                                                          .name
+                                                          .toString(),
+                                                      groupValue: controller
+                                                          .selectedPaymentMethod
+                                                          .value,
+                                                      activeColor: themeChange
+                                                              .getThem()
+                                                          ? AppColors
+                                                              .darkModePrimary
+                                                          : AppColors.primary,
                                                       onChanged: (value) {
-                                                        controller.selectedPaymentMethod.value = controller.paymentModel.value.xendit!.name.toString();
+                                                        controller
+                                                                .selectedPaymentMethod
+                                                                .value =
+                                                            controller
+                                                                .paymentModel
+                                                                .value
+                                                                .xendit!
+                                                                .name
+                                                                .toString();
                                                       },
                                                     )
                                                   ],
@@ -905,7 +1483,11 @@ class WalletScreen extends StatelessWidget {
                                         ],
                                       )
                                     : const SizedBox(),
-                                controller.paymentModel.value.orangePay != null && controller.paymentModel.value.orangePay!.enable == true
+                                controller.paymentModel.value.orangePay !=
+                                            null &&
+                                        controller.paymentModel.value.orangePay!
+                                                .enable ==
+                                            true
                                     ? Column(
                                         children: [
                                           const SizedBox(
@@ -913,30 +1495,59 @@ class WalletScreen extends StatelessWidget {
                                           ),
                                           InkWell(
                                             onTap: () {
-                                              controller.selectedPaymentMethod.value = controller.paymentModel.value.orangePay!.name.toString();
+                                              controller.selectedPaymentMethod
+                                                      .value =
+                                                  controller.paymentModel.value
+                                                      .orangePay!.name
+                                                      .toString();
                                             },
                                             child: Container(
                                               decoration: BoxDecoration(
-                                                borderRadius: const BorderRadius.all(Radius.circular(10)),
+                                                borderRadius:
+                                                    const BorderRadius.all(
+                                                        Radius.circular(10)),
                                                 border: Border.all(
-                                                    color: controller.selectedPaymentMethod.value == controller.paymentModel.value.orangePay!.name.toString()
+                                                    color: controller
+                                                                .selectedPaymentMethod
+                                                                .value ==
+                                                            controller
+                                                                .paymentModel
+                                                                .value
+                                                                .orangePay!
+                                                                .name
+                                                                .toString()
                                                         ? themeChange.getThem()
-                                                            ? AppColors.darkModePrimary
+                                                            ? AppColors
+                                                                .darkModePrimary
                                                             : AppColors.primary
-                                                        : AppColors.textFieldBorder,
+                                                        : AppColors
+                                                            .textFieldBorder,
                                                     width: 1),
                                               ),
                                               child: Padding(
-                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 10),
                                                 child: Row(
                                                   children: [
                                                     Container(
                                                       height: 40,
                                                       width: 80,
-                                                      decoration: const BoxDecoration(color: AppColors.lightGray, borderRadius: BorderRadius.all(Radius.circular(5))),
+                                                      decoration: const BoxDecoration(
+                                                          color: AppColors
+                                                              .lightGray,
+                                                          borderRadius:
+                                                              BorderRadius.all(
+                                                                  Radius
+                                                                      .circular(
+                                                                          5))),
                                                       child: Padding(
-                                                        padding: const EdgeInsets.all(8.0),
-                                                        child: Image.asset('assets/images/orange_money.png'),
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(8.0),
+                                                        child: Image.asset(
+                                                            'assets/images/orange_money.png'),
                                                       ),
                                                     ),
                                                     const SizedBox(
@@ -944,16 +1555,41 @@ class WalletScreen extends StatelessWidget {
                                                     ),
                                                     Expanded(
                                                       child: Text(
-                                                        controller.paymentModel.value.orangePay!.name.toString(),
-                                                        style: GoogleFonts.poppins(),
+                                                        controller
+                                                            .paymentModel
+                                                            .value
+                                                            .orangePay!
+                                                            .name
+                                                            .toString(),
+                                                        style: GoogleFonts
+                                                            .poppins(),
                                                       ),
                                                     ),
                                                     Radio(
-                                                      value: controller.paymentModel.value.orangePay!.name.toString(),
-                                                      groupValue: controller.selectedPaymentMethod.value,
-                                                      activeColor: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary,
+                                                      value: controller
+                                                          .paymentModel
+                                                          .value
+                                                          .orangePay!
+                                                          .name
+                                                          .toString(),
+                                                      groupValue: controller
+                                                          .selectedPaymentMethod
+                                                          .value,
+                                                      activeColor: themeChange
+                                                              .getThem()
+                                                          ? AppColors
+                                                              .darkModePrimary
+                                                          : AppColors.primary,
                                                       onChanged: (value) {
-                                                        controller.selectedPaymentMethod.value = controller.paymentModel.value.orangePay!.name.toString();
+                                                        controller
+                                                                .selectedPaymentMethod
+                                                                .value =
+                                                            controller
+                                                                .paymentModel
+                                                                .value
+                                                                .orangePay!
+                                                                .name
+                                                                .toString();
                                                       },
                                                     )
                                                   ],
@@ -972,43 +1608,81 @@ class WalletScreen extends StatelessWidget {
                       const SizedBox(
                         height: 10,
                       ),
-                      ButtonThem.buildButton(context, title: "Topup".tr, onPress: () {
+                      ButtonThem.buildButton(context, title: "Topup".tr,
+                          onPress: () {
                         if (controller.amountController.value.text.isNotEmpty) {
-
-                          if (controller.selectedPaymentMethod.value == controller.paymentModel.value.strip!.name) {
-                            controller.stripeMakePayment(amount: controller.amountController.value.text);
-                          } else if (controller.selectedPaymentMethod.value == controller.paymentModel.value.paypal!.name) {
-                            controller.paypalPaymentSheet(controller.amountController.value.text, context1);
-                          } else if (controller.selectedPaymentMethod.value == controller.paymentModel.value.payStack!.name) {
-                            controller.payStackPayment(controller.amountController.value.text);
-                          } else if (controller.selectedPaymentMethod.value == controller.paymentModel.value.mercadoPago!.name) {
-                            controller.mercadoPagoMakePayment(context: context, amount: controller.amountController.value.text);
-                          } else if (controller.selectedPaymentMethod.value == controller.paymentModel.value.flutterWave!.name) {
-                            controller.flutterWaveInitiatePayment(context: context, amount: controller.amountController.value.text);
-                          } else if (controller.selectedPaymentMethod.value == controller.paymentModel.value.payfast!.name) {
-                            controller.payFastPayment(context: context, amount: controller.amountController.value.text);
-                          } else if (controller.selectedPaymentMethod.value == controller.paymentModel.value.paytm!.name) {
-                            controller.getPaytmCheckSum(context, amount: double.parse(controller.amountController.value.text));
-                          } else if (controller.selectedPaymentMethod.value == controller.paymentModel.value.razorpay!.name) {
+                          if (controller.selectedPaymentMethod.value ==
+                              controller.paymentModel.value.strip!.name) {
+                            controller.stripeMakePayment(
+                                amount: controller.amountController.value.text);
+                          } else if (controller.selectedPaymentMethod.value ==
+                              controller.paymentModel.value.paypal!.name) {
+                            controller.paypalPaymentSheet(
+                                controller.amountController.value.text,
+                                context1);
+                          } else if (controller.selectedPaymentMethod.value ==
+                              controller.paymentModel.value.payStack!.name) {
+                            controller.payStackPayment(
+                                controller.amountController.value.text);
+                          } else if (controller.selectedPaymentMethod.value ==
+                              controller.paymentModel.value.mercadoPago!.name) {
+                            controller.mercadoPagoMakePayment(
+                                context: context,
+                                amount: controller.amountController.value.text);
+                          } else if (controller.selectedPaymentMethod.value ==
+                              controller.paymentModel.value.flutterWave!.name) {
+                            controller.flutterWaveInitiatePayment(
+                                context: context,
+                                amount: controller.amountController.value.text);
+                          } else if (controller.selectedPaymentMethod.value ==
+                              controller.paymentModel.value.payfast!.name) {
+                            controller.payFastPayment(
+                                context: context,
+                                amount: controller.amountController.value.text);
+                          } else if (controller.selectedPaymentMethod.value ==
+                              controller.paymentModel.value.paytm!.name) {
+                            controller.getPaytmCheckSum(context,
+                                amount: double.parse(
+                                    controller.amountController.value.text));
+                          } else if (controller.selectedPaymentMethod.value ==
+                              controller.paymentModel.value.razorpay!.name) {
                             RazorPayController()
-                                .createOrderRazorPay(amount: int.parse(controller.amountController.value.text), razorpayModel: controller.paymentModel.value.razorpay)
+                                .createOrderRazorPay(
+                                    amount: int.parse(
+                                        controller.amountController.value.text),
+                                    razorpayModel:
+                                        controller.paymentModel.value.razorpay)
                                 .then((value) {
                               if (value == null) {
                                 Get.back();
-                                ShowToastDialog.showToast("Something went wrong, please contact admin.".tr);
+                                ShowToastDialog.showToast(
+                                    "Something went wrong, please contact admin."
+                                        .tr);
                               } else {
                                 CreateRazorPayOrderModel result = value;
-                                controller.openCheckout(amount: controller.amountController.value.text, orderId: result.id);
+                                controller.openCheckout(
+                                    amount:
+                                        controller.amountController.value.text,
+                                    orderId: result.id);
                               }
                             });
-                          } else if (controller.selectedPaymentMethod.value == controller.paymentModel.value.midtrans!.name) {
-                            controller.midtransMakePayment(context: context, amount: controller.amountController.value.text);
-                          } else if (controller.selectedPaymentMethod.value == controller.paymentModel.value.orangePay!.name) {
-                            controller.orangeMakePayment(context: context, amount: controller.amountController.value.text);
-                          } else if (controller.selectedPaymentMethod.value == controller.paymentModel.value.xendit!.name) {
-                            controller.xenditPayment(context, controller.amountController.value.text);
+                          } else if (controller.selectedPaymentMethod.value ==
+                              controller.paymentModel.value.midtrans!.name) {
+                            controller.midtransMakePayment(
+                                context: context,
+                                amount: controller.amountController.value.text);
+                          } else if (controller.selectedPaymentMethod.value ==
+                              controller.paymentModel.value.orangePay!.name) {
+                            controller.orangeMakePayment(
+                                context: context,
+                                amount: controller.amountController.value.text);
+                          } else if (controller.selectedPaymentMethod.value ==
+                              controller.paymentModel.value.xendit!.name) {
+                            controller.xenditPayment(context,
+                                controller.amountController.value.text);
                           } else {
-                            ShowToastDialog.showToast("Please select payment method".tr);
+                            ShowToastDialog.showToast(
+                                "Please select payment method".tr);
                           }
                         } else {
                           ShowToastDialog.showToast("Please enter amount".tr);
@@ -1026,10 +1700,14 @@ class WalletScreen extends StatelessWidget {
         });
   }
 
-  showTransactionDetails({required BuildContext context, required WalletTransactionModel walletTransactionModel}) {
+  showTransactionDetails(
+      {required BuildContext context,
+      required WalletTransactionModel walletTransactionModel}) {
     return showModalBottomSheet(
         elevation: 5,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.only(topLeft: Radius.circular(15), topRight: Radius.circular(15))),
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(15), topRight: Radius.circular(15))),
         context: context,
         builder: (context) {
           return StatefulBuilder(builder: (context, setState) {
@@ -1053,16 +1731,24 @@ class WalletScreen extends StatelessWidget {
                     ),
                     Container(
                       decoration: BoxDecoration(
-                        color: themeChange.getThem() ? AppColors.darkContainerBackground : AppColors.containerBackground,
-                        borderRadius: const BorderRadius.all(Radius.circular(10)),
-                        border: Border.all(color: themeChange.getThem() ? AppColors.darkContainerBorder : AppColors.containerBorder, width: 0.5),
+                        color: themeChange.getThem()
+                            ? AppColors.darkContainerBackground
+                            : AppColors.containerBackground,
+                        borderRadius:
+                            const BorderRadius.all(Radius.circular(10)),
+                        border: Border.all(
+                            color: themeChange.getThem()
+                                ? AppColors.darkContainerBorder
+                                : AppColors.containerBorder,
+                            width: 0.5),
                         boxShadow: themeChange.getThem()
                             ? null
                             : [
                                 BoxShadow(
                                   color: Colors.black.withOpacity(0.10),
                                   blurRadius: 5,
-                                  offset: const Offset(0, 4), // changes position of shadow
+                                  offset: const Offset(
+                                      0, 4), // changes position of shadow
                                 ),
                               ],
                       ),
@@ -1100,16 +1786,24 @@ class WalletScreen extends StatelessWidget {
                     ),
                     Container(
                       decoration: BoxDecoration(
-                        color: themeChange.getThem() ? AppColors.darkContainerBackground : AppColors.containerBackground,
-                        borderRadius: const BorderRadius.all(Radius.circular(10)),
-                        border: Border.all(color: themeChange.getThem() ? AppColors.darkContainerBorder : AppColors.containerBorder, width: 0.5),
+                        color: themeChange.getThem()
+                            ? AppColors.darkContainerBackground
+                            : AppColors.containerBackground,
+                        borderRadius:
+                            const BorderRadius.all(Radius.circular(10)),
+                        border: Border.all(
+                            color: themeChange.getThem()
+                                ? AppColors.darkContainerBorder
+                                : AppColors.containerBorder,
+                            width: 0.5),
                         boxShadow: themeChange.getThem()
                             ? null
                             : [
                                 BoxShadow(
                                   color: Colors.black.withOpacity(0.10),
                                   blurRadius: 5,
-                                  offset: const Offset(0, 4), // changes position of shadow
+                                  offset: const Offset(
+                                      0, 4), // changes position of shadow
                                 ),
                               ],
                       ),
@@ -1164,9 +1858,11 @@ class WalletScreen extends StatelessWidget {
                             Row(
                               children: [
                                 Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 8),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 8),
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         "Date in UTC Format".tr,
@@ -1181,7 +1877,10 @@ class WalletScreen extends StatelessWidget {
                                       Opacity(
                                         opacity: 0.7,
                                         child: Text(
-                                          DateFormat('KK:mm:ss a, dd MMM yyyy').format(walletTransactionModel.createdDate!).toUpperCase(),
+                                          DateFormat('KK:mm:ss a, dd MMM yyyy')
+                                              .format(walletTransactionModel
+                                                  .createdDate!)
+                                              .toUpperCase(),
                                           style: GoogleFonts.poppins(
                                             fontSize: 16,
                                           ),
@@ -1215,7 +1914,8 @@ class WalletScreen extends StatelessWidget {
         context: context,
         isScrollControlled: true,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.only(topLeft: Radius.circular(25), topRight: Radius.circular(25)),
+          borderRadius: BorderRadius.only(
+              topLeft: Radius.circular(25), topRight: Radius.circular(25)),
         ),
         builder: (context) {
           final themeChange = Provider.of<DarkThemeProvider>(context);
@@ -1239,16 +1939,24 @@ class WalletScreen extends StatelessWidget {
                     ),
                     Container(
                         decoration: BoxDecoration(
-                          color: themeChange.getThem() ? AppColors.darkContainerBackground : AppColors.containerBackground,
-                          borderRadius: const BorderRadius.all(Radius.circular(10)),
-                          border: Border.all(color: themeChange.getThem() ? AppColors.darkContainerBorder : AppColors.containerBorder, width: 0.5),
+                          color: themeChange.getThem()
+                              ? AppColors.darkContainerBackground
+                              : AppColors.containerBackground,
+                          borderRadius:
+                              const BorderRadius.all(Radius.circular(10)),
+                          border: Border.all(
+                              color: themeChange.getThem()
+                                  ? AppColors.darkContainerBorder
+                                  : AppColors.containerBorder,
+                              width: 0.5),
                           boxShadow: themeChange.getThem()
                               ? null
                               : [
                                   BoxShadow(
                                     color: Colors.grey.withOpacity(0.5),
                                     blurRadius: 8,
-                                    offset: const Offset(0, 2), // changes position of shadow
+                                    offset: const Offset(
+                                        0, 2), // changes position of shadow
                                   ),
                                 ],
                         ),
@@ -1258,10 +1966,12 @@ class WalletScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    controller.bankDetailsModel.value.bankName.toString(),
+                                    controller.bankDetailsModel.value.bankName
+                                        .toString(),
                                     style: GoogleFonts.poppins(
                                       fontSize: 22,
                                       fontWeight: FontWeight.bold,
@@ -1277,7 +1987,8 @@ class WalletScreen extends StatelessWidget {
                                 height: 2,
                               ),
                               Text(
-                                controller.bankDetailsModel.value.accountNumber.toString(),
+                                controller.bankDetailsModel.value.accountNumber
+                                    .toString(),
                                 style: GoogleFonts.poppins(
                                   fontSize: 20,
                                   fontWeight: FontWeight.w600,
@@ -1287,7 +1998,8 @@ class WalletScreen extends StatelessWidget {
                                 height: 5,
                               ),
                               Text(
-                                controller.bankDetailsModel.value.holderName.toString(),
+                                controller.bankDetailsModel.value.holderName
+                                    .toString(),
                                 style: GoogleFonts.poppins(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
@@ -1297,13 +2009,16 @@ class WalletScreen extends StatelessWidget {
                                 height: 4,
                               ),
                               Text(
-                                controller.bankDetailsModel.value.branchName.toString(),
+                                controller.bankDetailsModel.value.branchName
+                                    .toString(),
                                 style: GoogleFonts.poppins(
                                   fontSize: 18,
                                 ),
                               ),
                               Text(
-                                controller.bankDetailsModel.value.otherInformation.toString(),
+                                controller
+                                    .bankDetailsModel.value.otherInformation
+                                    .toString(),
                                 style: GoogleFonts.poppins(),
                               ),
                               const SizedBox(
@@ -1326,11 +2041,17 @@ class WalletScreen extends StatelessWidget {
                     const SizedBox(
                       height: 10,
                     ),
-                    TextFieldThem.buildTextFiled(context, hintText: 'Enter Amount'.tr, controller: controller.withdrawalAmountController.value),
+                    TextFieldThem.buildTextFiled(context,
+                        hintText: 'Enter Amount'.tr,
+                        controller:
+                            controller.withdrawalAmountController.value),
                     const SizedBox(
                       height: 10,
                     ),
-                    TextFieldThem.buildTextFiled(context, hintText: 'Notes'.tr, maxLine: 3, controller: controller.noteController.value),
+                    TextFieldThem.buildTextFiled(context,
+                        hintText: 'Notes'.tr,
+                        maxLine: 3,
+                        controller: controller.noteController.value),
                     const SizedBox(
                       height: 10,
                     ),
@@ -1341,27 +2062,43 @@ class WalletScreen extends StatelessWidget {
                           context,
                           title: "Withdrawal".tr,
                           onPress: () async {
-                            if (double.parse(controller.driverUserModel.value.walletAmount.toString()) < double.parse(controller.withdrawalAmountController.value.text)) {
-                              ShowToastDialog.showToast("Insufficient balance".tr);
-                            } else if (double.parse(Constant.minimumAmountToWithdrawal) > double.parse(controller.withdrawalAmountController.value.text)) {
+                            if (double.parse(controller
+                                    .driverUserModel.value.walletAmount
+                                    .toString()) <
+                                double.parse(controller
+                                    .withdrawalAmountController.value.text)) {
                               ShowToastDialog.showToast(
-                                  "Withdraw amount must be greater or equal to ${Constant.amountShow(amount: Constant.minimumAmountToWithdrawal.toString())}".tr);
+                                  "Insufficient balance".tr);
+                            } else if (double.parse(
+                                    Constant.minimumAmountToWithdrawal) >
+                                double.parse(controller
+                                    .withdrawalAmountController.value.text)) {
+                              ShowToastDialog.showToast(
+                                  "Withdraw amount must be greater or equal to ${Constant.amountShow(amount: Constant.minimumAmountToWithdrawal.toString())}"
+                                      .tr);
                             } else {
                               ShowToastDialog.showLoader("Please wait".tr);
                               WithdrawModel withdrawModel = WithdrawModel();
                               withdrawModel.id = Constant.getUuid();
-                              withdrawModel.userId = await ApiService.instance.getUserId() ?? '';
+                              withdrawModel.userId =
+                                  await ApiService.instance.getUserId() ?? '';
                               withdrawModel.paymentStatus = "pending";
-                              withdrawModel.amount = controller.withdrawalAmountController.value.text;
-                              withdrawModel.note = controller.noteController.value.text;
+                              withdrawModel.amount = controller
+                                  .withdrawalAmountController.value.text;
+                              withdrawModel.note =
+                                  controller.noteController.value.text;
                               withdrawModel.createdDate = DateTime.now();
 
-                              await ApiRepository().updateDriverWallet(double.parse("-${controller.withdrawalAmountController.value.text}"));
+                              await ApiRepository().updateDriverWallet(double.parse(
+                                  "-${controller.withdrawalAmountController.value.text}"));
 
-                              await ApiRepository().createWithdrawRequest(withdrawModel.toJson()).then((value) {
+                              await ApiRepository()
+                                  .createWithdrawRequest(withdrawModel.toJson())
+                                  .then((value) {
                                 controller.getUser();
                                 ShowToastDialog.closeLoader();
-                                ShowToastDialog.showToast("Request sent to admin".tr);
+                                ShowToastDialog.showToast(
+                                    "Request sent to admin".tr);
                                 Get.back();
                               });
                             }

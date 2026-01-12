@@ -1,17 +1,20 @@
 import 'dart:convert';
 import 'dart:developer';
 import 'package:driver/constant/show_toast_dialog.dart';
+import 'package:driver/constant/constant.dart';
 import 'package:driver/model/api/order_api_model.dart';
 import 'package:driver/model/order_model.dart';
 import 'package:driver/services/api_service.dart';
 import 'package:driver/services/api_repository.dart';
-import 'package:driver/services/api_service.dart';
+import 'package:driver/services/order_polling_service.dart';
 import 'package:driver/widget/new_ride_bottom_sheet.dart';
+import 'package:driver/controller/home_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 /// Centralized handler for new ride order notifications
-/// Follows best practices - only shows bottom sheet when driver taps notification
+/// Shows bottom sheet automatically when notification arrives in foreground
+/// Also handles when driver taps notification (onMessageOpenedApp or getInitialMessage)
 class OrderNotificationHandler {
   static final OrderNotificationHandler _instance = OrderNotificationHandler._internal();
   factory OrderNotificationHandler() => _instance;
@@ -21,9 +24,9 @@ class OrderNotificationHandler {
   bool _isBottomSheetShowing = false;
 
   /// Handle new order notification data and show bottom sheet
-  /// This should ONLY be called when:
-  /// 1. Driver taps the notification (onMessageOpenedApp or getInitialMessage)
-  /// 2. NOT called from polling or onMessage (foreground notification)
+  /// Can be called from:
+  /// 1. Foreground notification (onMessage) - auto-shows bottom sheet
+  /// 2. Driver taps the notification (onMessageOpenedApp or getInitialMessage)
   Future<void> handleNewOrderNotification(
     BuildContext context,
     Map<String, dynamic> notificationData,
@@ -65,6 +68,15 @@ class OrderNotificationHandler {
         }
       }
       
+      // Extract customer_id from customer data if available
+      String? customerId;
+      if (customerData != null && customerData is Map) {
+        customerId = customerData['id']?.toString() ?? 
+                     customerData['customer_id']?.toString() ??
+                     customerData['user_id']?.toString();
+        log('✅ [OrderNotificationHandler] Extracted customer_id: $customerId');
+      }
+      
       final orderJson = <String, dynamic>{
         'id': orderId,
         'firebase_id': notificationData['firebase_order_id']?.toString(),
@@ -75,6 +87,8 @@ class OrderNotificationHandler {
         'final_rate': notificationData['final_rate']?.toString(),
         'offer_rate': notificationData['final_rate']?.toString(),
         'status': 'Ride Placed',
+        // Set customer_id explicitly so OrderApiModel can extract userId
+        'customer_id': customerId ?? notificationData['customer_id']?.toString(),
         // Customer data (decoded from JSON string if needed)
         'customer': customerData,
         'pickup_distance_text': notificationData['pickup_distance_text']?.toString(),
@@ -109,26 +123,13 @@ class OrderNotificationHandler {
       return;
     }
 
-    // Decode customer JSON string if it's a string (from FCM payload)
-    Map<String, dynamic>? customerData;
-    if (rawData['customer'] != null) {
-      if (rawData['customer'] is String) {
-        try {
-          customerData = jsonDecode(rawData['customer']) as Map<String, dynamic>;
-          log('✅ [OrderNotificationHandler] Decoded customer JSON string');
-        } catch (e) {
-          log('⚠️  [OrderNotificationHandler] Failed to decode customer JSON: $e');
-          customerData = null;
-        }
-      } else if (rawData['customer'] is Map) {
-        customerData = rawData['customer'] as Map<String, dynamic>;
-      }
-    }
+    // Customer data is already decoded in handleNewOrderNotification
+    // No need to decode again here
 
     _isBottomSheetShowing = true;
 
     showModalBottomSheet(
-      context: Get.context!,
+      context: context,
       isScrollControlled: true,
       isDismissible: false,
       enableDrag: false,
@@ -155,6 +156,17 @@ class OrderNotificationHandler {
       log('✅ [OrderNotificationHandler] Accepting order ${order.id}');
       
       final apiService = ApiService.instance;
+      
+      // Get driver's current location for accept API
+      final driverId = await apiService.getUserId();
+      if (driverId == null) {
+        log('❌ [OrderNotificationHandler] Driver ID not found');
+        ShowToastDialog.showToast('Driver ID not found'.tr);
+        return;
+      }
+      
+      // Get driver location (if available from LocationController or similar)
+      // For now, send without location (backend will use driver's last known location)
       final response = await apiService.post<Map<String, dynamic>>(
         '/mobile/driver/orders/${order.id}/accept',
         requireAuth: true,
@@ -165,31 +177,89 @@ class OrderNotificationHandler {
         log('✅ [OrderNotificationHandler] Order accepted successfully via API');
         ShowToastDialog.showToast('Ride accepted! Navigate to pickup'.tr);
         
-        // Update order status via API
+        // Force refresh the orders stream to immediately show the accepted order
         try {
           final driverId = await ApiService.instance.getUserId();
-          if (driverId != null) {
-            await ApiRepository().updateOrder(
-              order.id.toString(),
-              {
-                'status': 'Ride Active',
-                'driver_id': driverId,
-              },
+          if (driverId != null && driverId.isNotEmpty) {
+            await OrderPollingService.instance.forceRefresh(
+              driverId: driverId,
+              statuses: [
+                'Driver Accepted',
+                'Driver Arrived',
+                'Ride Started',
+                Constant.rideInProgress,
+                Constant.rideActive,
+                Constant.rideHoldAccepted,
+                Constant.rideHold,
+              ],
             );
-            log('✅ [OrderNotificationHandler] Order updated via API');
+            log('✅ [OrderNotificationHandler] Forced refresh of orders stream');
           }
         } catch (e) {
-          log('⚠️  [OrderNotificationHandler] API update warning: $e');
-          // Don't fail the whole flow if API update fails
+          log('⚠️ [OrderNotificationHandler] Error forcing refresh: $e');
         }
+        
+        // Navigate to active orders tab to show the accepted order
+        // Use a delayed callback to ensure the app is ready and Navigator is initialized
+        Future.delayed(const Duration(milliseconds: 500), () {
+          try {
+            if (Get.isRegistered<HomeController>()) {
+              final homeController = Get.find<HomeController>();
+              homeController.selectedIndex.value = 2; // Active orders tab
+              log('✅ [OrderNotificationHandler] Switched to active orders tab');
+            } else {
+              log('⚠️ [OrderNotificationHandler] HomeController not registered yet, will retry');
+              // Retry after a longer delay
+              Future.delayed(const Duration(seconds: 1), () {
+                try {
+                  if (Get.isRegistered<HomeController>()) {
+                    final homeController = Get.find<HomeController>();
+                    homeController.selectedIndex.value = 2;
+                    log('✅ [OrderNotificationHandler] Switched to active orders tab (retry)');
+                  }
+                } catch (e) {
+                  log('❌ [OrderNotificationHandler] Error navigating to active orders (retry): $e');
+                }
+              });
+            }
+          } catch (e) {
+            log('❌ [OrderNotificationHandler] Error navigating to active orders: $e');
+            // Don't throw - just log the error
+          }
+        });
+        
+        // No need to update order status separately - backend handles it
+        // The accept API already updates the order status to "Driver Accepted"
       } else {
         log('❌ [OrderNotificationHandler] Failed to accept order: ${response.message}');
-        ShowToastDialog.showToast('Failed to accept: ${response.message}'.tr);
+        final errorMessage = response.message ?? 'Failed to accept ride';
+        ShowToastDialog.showToast(errorMessage.tr);
+        throw Exception(errorMessage);
       }
     } catch (e, stackTrace) {
       log('❌ [OrderNotificationHandler] Error accepting order: $e');
       log('Stack trace: $stackTrace');
-      ShowToastDialog.showToast('Error accepting ride: ${e.toString()}'.tr);
+      
+      // Provide user-friendly error messages
+      String errorMessage = 'Error accepting ride';
+      if (e.toString().contains('RIDE_ALREADY_ACCEPTED') || 
+          e.toString().contains('already accepted')) {
+        errorMessage = 'Ride already accepted by another driver';
+      } else if (e.toString().contains('ORDER_NOT_FOUND') || 
+                 e.toString().contains('not found')) {
+        errorMessage = 'Ride no longer available';
+      } else if (e.toString().contains('SERVICE_MISMATCH') || 
+                 e.toString().contains('not eligible')) {
+        errorMessage = 'You are not eligible for this service type';
+      } else if (e.toString().contains('DRIVER_OFFLINE') || 
+                 e.toString().contains('offline')) {
+        errorMessage = 'Please go online to accept rides';
+      } else {
+        errorMessage = e.toString();
+      }
+      
+      ShowToastDialog.showToast(errorMessage.tr);
+      rethrow; // Re-throw so bottom sheet can handle it
     }
   }
 

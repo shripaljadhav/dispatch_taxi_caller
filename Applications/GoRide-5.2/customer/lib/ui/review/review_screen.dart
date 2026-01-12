@@ -88,22 +88,23 @@ class ReviewScreen extends StatelessWidget {
                                   const SizedBox(
                                     height: 10,
                                   ),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment: CrossAxisAlignment.center,
-                                    children: [
-                                      Text("${controller.driverModel.value.vehicleInformation!.vehicleNumber}", style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
-                                      const SizedBox(
-                                        width: 10,
-                                      ),
-                                      Text(Constant.localizationName(controller.driverModel.value.vehicleInformation!.vehicleType),
-                                          style: GoogleFonts.poppins(fontWeight: FontWeight.w500)),
-                                      const SizedBox(
-                                        width: 10,
-                                      ),
-                                      Text("${controller.driverModel.value.vehicleInformation!.vehicleColor}", style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
-                                    ],
-                                  ),
+                                  if (controller.driverModel.value.vehicleInformation != null)
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment: CrossAxisAlignment.center,
+                                      children: [
+                                        Text("${controller.driverModel.value.vehicleInformation?.vehicleNumber ?? ''}", style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
+                                        const SizedBox(
+                                          width: 10,
+                                        ),
+                                        Text(Constant.localizationName(controller.driverModel.value.vehicleInformation?.vehicleType),
+                                            style: GoogleFonts.poppins(fontWeight: FontWeight.w500)),
+                                        const SizedBox(
+                                          width: 10,
+                                        ),
+                                        Text("${controller.driverModel.value.vehicleInformation?.vehicleColor ?? ''}", style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
+                                      ],
+                                    ),
                                   const SizedBox(
                                     height: 20,
                                   ),

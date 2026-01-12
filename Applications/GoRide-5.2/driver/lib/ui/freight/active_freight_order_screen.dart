@@ -5,6 +5,9 @@ import 'package:driver/controller/active_intercity_order_controller.dart';
 import 'package:driver/model/driver_user_model.dart';
 import 'package:driver/model/intercity_order_model.dart';
 import 'package:driver/model/user_model.dart';
+import 'package:driver/services/api_repository.dart';
+import 'package:driver/services/api_service.dart';
+import 'package:driver/utils/profile_image_helper.dart';
 import 'package:driver/services/intercity_order_polling_service.dart';
 import 'package:driver/themes/app_colors.dart';
 import 'package:driver/themes/button_them.dart';
@@ -12,8 +15,6 @@ import 'package:driver/ui/chat_screen/chat_screen.dart';
 import 'package:driver/ui/home_screens/live_tracking_screen.dart';
 import 'package:driver/ui/intercity_screen/pacel_details_screen.dart';
 import 'package:driver/utils/DarkThemeProvider.dart';
-import 'package:driver/services/api_repository.dart';
-import 'package:driver/services/api_service.dart';
 import 'package:driver/utils/utils.dart';
 import 'package:driver/widget/location_view.dart';
 import 'package:driver/widget/user_view.dart';
@@ -25,7 +26,7 @@ import 'package:provider/provider.dart';
 
 class ActiveFreightOrderScreen extends StatelessWidget {
   const ActiveFreightOrderScreen({Key? key}) : super(key: key);
-  
+
   static final ApiRepository _api = ApiRepository();
 
   @override
@@ -33,286 +34,493 @@ class ActiveFreightOrderScreen extends StatelessWidget {
     final themeChange = Provider.of<DarkThemeProvider>(context);
 
     return GetBuilder<ActiveInterCityOrderController>(
-        init: ActiveInterCityOrderController(),
-        builder: (controller) {
-          return Padding(
+      init: ActiveInterCityOrderController(),
+      builder: (controller) {
+        return Padding(
             padding: const EdgeInsets.only(top: 10),
             child: FutureBuilder<String?>(
-              future: ApiService.instance.getUserId(),
-              builder: (context, userIdSnapshot) {
-                if (!userIdSnapshot.hasData || userIdSnapshot.data == null) {
-                  return Constant.loader(context);
-                }
-                return StreamBuilder<List<InterCityOrderModel>>(
-                  stream: IntercityOrderPollingService.instance.startPolling(
-                    driverId: userIdSnapshot.data!,
-                    statuses: [Constant.rideInProgress, Constant.rideActive],
-                    intercityServiceId: Constant.freightServiceId,
-                  ),
-              builder: (BuildContext context, AsyncSnapshot<List<InterCityOrderModel>> snapshot) {
-                if (snapshot.hasError) {
-                  return Text('Something went wrong'.tr);
-                }
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return Constant.loader(context);
-                }
+                future: ApiService.instance.getUserId(),
+                builder: (context, userIdSnapshot) {
+                  if (!userIdSnapshot.hasData || userIdSnapshot.data == null) {
+                    return Constant.loader(context);
+                  }
+                  return StreamBuilder<List<InterCityOrderModel>>(
+                    stream: IntercityOrderPollingService.instance.startPolling(
+                      driverId: userIdSnapshot.data!,
+                      statuses: [Constant.rideInProgress, Constant.rideActive],
+                      intercityServiceId: Constant.freightServiceId,
+                    ),
+                    builder: (BuildContext context,
+                        AsyncSnapshot<List<InterCityOrderModel>> snapshot) {
+                      if (snapshot.hasError) {
+                        return Text('Something went wrong'.tr);
+                      }
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return Constant.loader(context);
+                      }
 
-                final orders = snapshot.data ?? [];
+                      final orders = snapshot.data ?? [];
 
-                return orders.isEmpty
-                    ? Center(
-                        child: Text("No active ride found".tr),
-                      )
-                    : ListView.builder(
-                        itemCount: orders.length,
-                        scrollDirection: Axis.vertical,
-                        shrinkWrap: true,
-                        itemBuilder: (context, index) {
-                          InterCityOrderModel orderModel = orders[index];
-                          return InkWell(
-                            onTap: () {
-                              if (Constant.mapType == "inappmap") {
-                                if (orderModel.status == Constant.rideActive || orderModel.status == Constant.rideInProgress) {
-                                  Get.to(const LiveTrackingScreen(), arguments: {
-                                    "interCityOrderModel": orderModel,
-                                    "type": "interCityOrderModel",
-                                  });
-                                }
-                              } else {
-                                Utils.redirectMap(
-                                    latitude: orderModel.destinationLocationLAtLng!.latitude!,
-                                    longLatitude: orderModel.destinationLocationLAtLng!.longitude!,
-                                    name: orderModel.destinationLocationName.toString());
-                              }
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.all(8.0),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: themeChange.getThem() ? AppColors.darkContainerBackground : AppColors.containerBackground,
-                                  borderRadius: const BorderRadius.all(Radius.circular(10)),
-                                  border: Border.all(color: themeChange.getThem() ? AppColors.darkContainerBorder : AppColors.containerBorder, width: 0.5),
-                                  boxShadow: themeChange.getThem()
-                                      ? null
-                                      : [
-                                          BoxShadow(
-                                            color: Colors.grey.withOpacity(0.5),
-                                            blurRadius: 8,
-                                            offset: const Offset(0, 2), // changes position of shadow
-                                          ),
-                                        ],
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      UserView(
-                                        userId: orderModel.userId,
-                                        amount: orderModel.offerRate,
-                                        distance: orderModel.distance,
-                                        distanceType: orderModel.distanceType,
+                      return orders.isEmpty
+                          ? Center(
+                              child: Text("No active ride found".tr),
+                            )
+                          : ListView.builder(
+                              itemCount: orders.length,
+                              scrollDirection: Axis.vertical,
+                              shrinkWrap: true,
+                              itemBuilder: (context, index) {
+                                InterCityOrderModel orderModel = orders[index];
+                                return InkWell(
+                                  onTap: () {
+                                    if (Constant.mapType == "inappmap") {
+                                      if (orderModel.status ==
+                                              Constant.rideActive ||
+                                          orderModel.status ==
+                                              Constant.rideInProgress) {
+                                        Get.to(const LiveTrackingScreen(),
+                                            arguments: {
+                                              "interCityOrderModel": orderModel,
+                                              "type": "interCityOrderModel",
+                                            });
+                                      }
+                                    } else {
+                                      Utils.redirectMap(
+                                          latitude: orderModel
+                                              .destinationLocationLAtLng!
+                                              .latitude!,
+                                          longLatitude: orderModel
+                                              .destinationLocationLAtLng!
+                                              .longitude!,
+                                          name: orderModel
+                                              .destinationLocationName
+                                              .toString());
+                                    }
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8.0),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: themeChange.getThem()
+                                            ? AppColors.darkContainerBackground
+                                            : AppColors.containerBackground,
+                                        borderRadius: const BorderRadius.all(
+                                            Radius.circular(10)),
+                                        border: Border.all(
+                                            color: themeChange.getThem()
+                                                ? AppColors.darkContainerBorder
+                                                : AppColors.containerBorder,
+                                            width: 0.5),
+                                        boxShadow: themeChange.getThem()
+                                            ? null
+                                            : [
+                                                BoxShadow(
+                                                  color: Colors.grey
+                                                      .withOpacity(0.5),
+                                                  blurRadius: 8,
+                                                  offset: const Offset(0,
+                                                      2), // changes position of shadow
+                                                ),
+                                              ],
                                       ),
-                                      const SizedBox(
-                                        height: 10,
-                                      ),
-                                      Row(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(Constant.amountShow(amount: orderModel.offerRate.toString()), style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18)),
-                                          // Text(" For ${orderModel.numberOfPassenger} Person".tr, style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18)),
-                                        ],
-                                      ),
-                                      const SizedBox(
-                                        height: 10,
-                                      ),
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Row(
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            vertical: 10, horizontal: 10),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            UserView(
+                                              userId: orderModel.userId,
+                                              amount: orderModel.offerRate,
+                                              distance: orderModel.distance,
+                                              distanceType:
+                                                  orderModel.distanceType,
+                                            ),
+                                            const SizedBox(
+                                              height: 10,
+                                            ),
+                                            Row(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
                                               children: [
-                                                Container(
-                                                  decoration: BoxDecoration(color: Colors.grey.withOpacity(0.30), borderRadius: const BorderRadius.all(Radius.circular(5))),
-                                                  child: Padding(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                                    child: Text(orderModel.paymentType.toString()),
+                                                Text(
+                                                    Constant.amountShow(
+                                                        amount: orderModel
+                                                            .offerRate
+                                                            .toString()),
+                                                    style: GoogleFonts.poppins(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        fontSize: 18)),
+                                                // Text(" For ${orderModel.numberOfPassenger} Person".tr, style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18)),
+                                              ],
+                                            ),
+                                            const SizedBox(
+                                              height: 10,
+                                            ),
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Row(
+                                                    children: [
+                                                      Container(
+                                                        decoration: BoxDecoration(
+                                                            color: Colors.grey
+                                                                .withOpacity(
+                                                                    0.30),
+                                                            borderRadius:
+                                                                const BorderRadius
+                                                                    .all(Radius
+                                                                        .circular(
+                                                                            5))),
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                                  horizontal:
+                                                                      10,
+                                                                  vertical: 4),
+                                                          child: Text(orderModel
+                                                              .paymentType
+                                                              .toString()),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(
+                                                        width: 10,
+                                                      ),
+                                                      Container(
+                                                        decoration: BoxDecoration(
+                                                            color: AppColors
+                                                                .primary
+                                                                .withOpacity(
+                                                                    0.30),
+                                                            borderRadius:
+                                                                const BorderRadius
+                                                                    .all(Radius
+                                                                        .circular(
+                                                                            5))),
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                                  horizontal:
+                                                                      10,
+                                                                  vertical: 4),
+                                                          child: Text(Constant
+                                                              .localizationName(
+                                                                  orderModel
+                                                                      .intercityService!
+                                                                      .name)),
+                                                        ),
+                                                      ),
+                                                    ],
                                                   ),
+                                                ),
+                                                InkWell(
+                                                    onTap: () {
+                                                      Get.to(
+                                                          const ParcelDetailsScreen(),
+                                                          arguments: {
+                                                            "orderModel":
+                                                                orderModel,
+                                                          });
+                                                    },
+                                                    child: Text(
+                                                      "View details".tr,
+                                                      style:
+                                                          GoogleFonts.poppins(),
+                                                    ))
+                                              ],
+                                            ),
+                                            const SizedBox(
+                                              height: 10,
+                                            ),
+                                            Row(children: [
+                                              const Icon(Icons.fire_truck),
+                                              const SizedBox(
+                                                width: 10,
+                                              ),
+                                              Text(
+                                                Constant.localizationName(
+                                                    orderModel
+                                                        .freightVehicle!.name),
+                                                style: GoogleFonts.poppins(
+                                                    fontSize: 16,
+                                                    fontWeight:
+                                                        FontWeight.w600),
+                                              )
+                                            ]),
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 14),
+                                              child: Container(
+                                                decoration: BoxDecoration(
+                                                    color: themeChange.getThem()
+                                                        ? AppColors.darkGray
+                                                        : AppColors.gray,
+                                                    borderRadius:
+                                                        const BorderRadius.all(
+                                                            Radius.circular(
+                                                                10))),
+                                                child: Padding(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 12),
+                                                    child: Row(
+                                                      mainAxisAlignment:
+                                                          MainAxisAlignment
+                                                              .center,
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .center,
+                                                      children: [
+                                                        Text(
+                                                            orderModel.whenDates
+                                                                .toString(),
+                                                            style: GoogleFonts
+                                                                .poppins(
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600)),
+                                                        const SizedBox(
+                                                          width: 10,
+                                                        ),
+                                                        Text(
+                                                            orderModel.whenTime
+                                                                .toString(),
+                                                            style: GoogleFonts
+                                                                .poppins(
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600)),
+                                                      ],
+                                                    )),
+                                              ),
+                                            ),
+                                            LocationView(
+                                              sourceLocation: orderModel
+                                                  .sourceLocationName
+                                                  .toString(),
+                                              destinationLocation: orderModel
+                                                  .destinationLocationName
+                                                  .toString(),
+                                            ),
+                                            const SizedBox(
+                                              height: 10,
+                                            ),
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: orderModel.status ==
+                                                          Constant
+                                                              .rideInProgress
+                                                      ? ButtonThem
+                                                          .buildBorderButton(
+                                                          context,
+                                                          title:
+                                                              "Complete Order"
+                                                                  .tr,
+                                                          btnHeight: 44,
+                                                          iconVisibility: false,
+                                                          onPress: () async {
+                                                            orderModel.status =
+                                                                Constant
+                                                                    .rideComplete;
+
+                                                            await _api
+                                                                .getCustomer(
+                                                                    orderModel
+                                                                        .userId
+                                                                        .toString())
+                                                                .then(
+                                                                    (value) async {
+                                                              if (value !=
+                                                                  null) {
+                                                                Map<String,
+                                                                        dynamic>
+                                                                    playLoad =
+                                                                    <String,
+                                                                        dynamic>{
+                                                                  "type":
+                                                                      "intercity_order_complete",
+                                                                  "orderId":
+                                                                      orderModel
+                                                                          .id
+                                                                };
+
+                                                                await SendNotification.sendOneNotification(
+                                                                    token: value
+                                                                        .fcmToken
+                                                                        .toString(),
+                                                                    title:
+                                                                        'Order complete!'
+                                                                            .tr,
+                                                                    body:
+                                                                        'Please complete your payment.'
+                                                                            .tr,
+                                                                    payload:
+                                                                        playLoad);
+                                                              }
+                                                            });
+
+                                                            await _api
+                                                                .updateIntercityOrder(
+                                                                    orderModel
+                                                                        .id!,
+                                                                    orderModel
+                                                                        .toJson())
+                                                                .then((value) {
+                                                              if (value ==
+                                                                  true) {
+                                                                ShowToastDialog
+                                                                    .showToast(
+                                                                        "Order Complete successfully"
+                                                                            .tr);
+                                                                controller
+                                                                    .homeController
+                                                                    .selectedIndex
+                                                                    .value = 3;
+                                                              }
+                                                            });
+                                                          },
+                                                        )
+                                                      : ButtonThem
+                                                          .buildBorderButton(
+                                                          context,
+                                                          title:
+                                                              "Pickup Cargo".tr,
+                                                          btnHeight: 44,
+                                                          iconVisibility: false,
+                                                          onPress: () async {
+                                                            showDialog(
+                                                                context:
+                                                                    context,
+                                                                builder: (BuildContext
+                                                                        context) =>
+                                                                    otpDialog(
+                                                                        context,
+                                                                        controller,
+                                                                        orderModel));
+                                                          },
+                                                        ),
                                                 ),
                                                 const SizedBox(
                                                   width: 10,
                                                 ),
-                                                Container(
-                                                  decoration: BoxDecoration(color: AppColors.primary.withOpacity(0.30), borderRadius: const BorderRadius.all(Radius.circular(5))),
-                                                  child: Padding(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                                    child: Text(Constant.localizationName(orderModel.intercityService!.name)),
-                                                  ),
+                                                Row(
+                                                  children: [
+                                                    InkWell(
+                                                      onTap: () async {
+                                                        UserModel? customer =
+                                                            await _api.getCustomer(
+                                                                orderModel
+                                                                    .userId
+                                                                    .toString());
+                                                        DriverUserModel?
+                                                            driver = await _api
+                                                                .getCurrentDriver();
+
+                                                        Get.to(() => ChatScreens(
+                                                          driverId: driver!.id,
+                                                          customerId:
+                                                              customer!.id,
+                                                          customerName:
+                                                              customer.fullName,
+                                                          customerProfileImage:
+                                                              ProfileImageHelper.normalize(customer.profilePic),
+                                                          driverName:
+                                                              driver.fullName,
+                                                          driverProfileImage:
+                                                              ProfileImageHelper.normalize(driver.profilePic),
+                                                          orderId:
+                                                              orderModel.id,
+                                                          token:
+                                                              customer.fcmToken,
+                                                        ));
+                                                      },
+                                                      child: Container(
+                                                        height: 44,
+                                                        width: 44,
+                                                        decoration: BoxDecoration(
+                                                            color: themeChange
+                                                                    .getThem()
+                                                                ? AppColors
+                                                                    .darkModePrimary
+                                                                : AppColors
+                                                                    .primary,
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        5)),
+                                                        child: Icon(Icons.chat,
+                                                            color: themeChange
+                                                                    .getThem()
+                                                                ? Colors.black
+                                                                : Colors.white),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(
+                                                      width: 10,
+                                                    ),
+                                                    InkWell(
+                                                      onTap: () async {
+                                                        UserModel? customer =
+                                                            await _api.getCustomer(
+                                                                orderModel
+                                                                    .userId
+                                                                    .toString());
+                                                        Constant.makePhoneCall(
+                                                            "${customer!.countryCode}${customer.phoneNumber}");
+                                                      },
+                                                      child: Container(
+                                                        height: 44,
+                                                        width: 44,
+                                                        decoration: BoxDecoration(
+                                                            color: themeChange
+                                                                    .getThem()
+                                                                ? AppColors
+                                                                    .darkModePrimary
+                                                                : AppColors
+                                                                    .primary,
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        5)),
+                                                        child: Icon(Icons.call,
+                                                            color: themeChange
+                                                                    .getThem()
+                                                                ? Colors.black
+                                                                : Colors.white),
+                                                      ),
+                                                    )
+                                                  ],
                                                 ),
                                               ],
-                                            ),
-                                          ),
-                                          InkWell(
-                                              onTap: () {
-                                                Get.to(const ParcelDetailsScreen(), arguments: {
-                                                  "orderModel": orderModel,
-                                                });
-                                              },
-                                              child: Text(
-                                                "View details".tr,
-                                                style: GoogleFonts.poppins(),
-                                              ))
-                                        ],
-                                      ),
-                                      const SizedBox(
-                                        height: 10,
-                                      ),
-                                      Row(children: [
-                                        const Icon(Icons.fire_truck),
-                                        const SizedBox(
-                                          width: 10,
-                                        ),
-                                        Text(
-                                          Constant.localizationName(orderModel.freightVehicle!.name),
-                                          style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w600),
-                                        )
-                                      ]),
-                                      Padding(
-                                        padding: const EdgeInsets.symmetric(vertical: 14),
-                                        child: Container(
-                                          decoration: BoxDecoration(
-                                              color: themeChange.getThem() ? AppColors.darkGray : AppColors.gray, borderRadius: const BorderRadius.all(Radius.circular(10))),
-                                          child: Padding(
-                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                                              child: Row(
-                                                mainAxisAlignment: MainAxisAlignment.center,
-                                                crossAxisAlignment: CrossAxisAlignment.center,
-                                                children: [
-                                                  Text(orderModel.whenDates.toString(), style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-                                                  const SizedBox(
-                                                    width: 10,
-                                                  ),
-                                                  Text(orderModel.whenTime.toString(), style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-                                                ],
-                                              )),
+                                            )
+                                          ],
                                         ),
                                       ),
-                                      LocationView(
-                                        sourceLocation: orderModel.sourceLocationName.toString(),
-                                        destinationLocation: orderModel.destinationLocationName.toString(),
-                                      ),
-                                      const SizedBox(
-                                        height: 10,
-                                      ),
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: orderModel.status == Constant.rideInProgress
-                                                ? ButtonThem.buildBorderButton(
-                                                    context,
-                                                    title: "Complete Order".tr,
-                                                    btnHeight: 44,
-                                                    iconVisibility: false,
-                                                    onPress: () async {
-                                                      orderModel.status = Constant.rideComplete;
-
-                                                      await _api.getCustomer(orderModel.userId.toString()).then((value) async {
-                                                        if (value != null) {
-                                                          Map<String, dynamic> playLoad = <String, dynamic>{"type": "intercity_order_complete", "orderId": orderModel.id};
-
-                                                          await SendNotification.sendOneNotification(
-                                                              token: value.fcmToken.toString(),
-                                                              title: 'Order complete!'.tr,
-                                                              body: 'Please complete your payment.'.tr,
-                                                              payload: playLoad);
-                                                        }
-                                                      });
-
-                                                      await _api.updateIntercityOrder(orderModel.id!, orderModel.toJson()).then((value) {
-                                                        if (value == true) {
-                                                          ShowToastDialog.showToast("Order Complete successfully".tr);
-                                                          controller.homeController.selectedIndex.value = 3;
-                                                        }
-                                                      });
-                                                    },
-                                                  )
-                                                : ButtonThem.buildBorderButton(
-                                                    context,
-                                                    title: "Pickup Cargo".tr,
-                                                    btnHeight: 44,
-                                                    iconVisibility: false,
-                                                    onPress: () async {
-                                                      showDialog(context: context, builder: (BuildContext context) => otpDialog(context, controller, orderModel));
-                                                    },
-                                                  ),
-                                          ),
-                                          const SizedBox(
-                                            width: 10,
-                                          ),
-                                          Row(
-                                            children: [
-                                              InkWell(
-                                                onTap: () async {
-                                                  UserModel? customer = await _api.getCustomer(orderModel.userId.toString());
-                                                  DriverUserModel? driver = await _api.getCurrentDriver();
-
-                                                  Get.to(ChatScreens(
-                                                    driverId: driver!.id,
-                                                    customerId: customer!.id,
-                                                    customerName: customer.fullName,
-                                                    customerProfileImage: customer.profilePic,
-                                                    driverName: driver.fullName,
-                                                    driverProfileImage: driver.profilePic,
-                                                    orderId: orderModel.id,
-                                                    token: customer.fcmToken,
-                                                  ));
-                                                },
-                                                child: Container(
-                                                  height: 44,
-                                                  width: 44,
-                                                  decoration: BoxDecoration(
-                                                      color: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary, borderRadius: BorderRadius.circular(5)),
-                                                  child: Icon(Icons.chat, color: themeChange.getThem() ? Colors.black : Colors.white),
-                                                ),
-                                              ),
-                                              const SizedBox(
-                                                width: 10,
-                                              ),
-                                              InkWell(
-                                                onTap: () async {
-                                                  UserModel? customer = await _api.getCustomer(orderModel.userId.toString());
-                                                  Constant.makePhoneCall("${customer!.countryCode}${customer.phoneNumber}");
-                                                },
-                                                child: Container(
-                                                  height: 44,
-                                                  width: 44,
-                                                  decoration: BoxDecoration(
-                                                      color: themeChange.getThem() ? AppColors.darkModePrimary : AppColors.primary, borderRadius: BorderRadius.circular(5)),
-                                                  child: Icon(Icons.call, color: themeChange.getThem() ? Colors.black : Colors.white),
-                                                ),
-                                              )
-                                            ],
-                                          ),
-                                        ],
-                                      )
-                                    ],
+                                    ),
                                   ),
-                                ),
-                              ),
-                            ),
-                          );
-                        });
-                },
-              );
-            },
-          );
-        });
+                                );
+                              });
+                    },
+                  );
+                }));
+      },
+    );
   }
 
-  otpDialog(BuildContext context, ActiveInterCityOrderController controller, InterCityOrderModel orderModel) {
+  otpDialog(BuildContext context, ActiveInterCityOrderController controller,
+      InterCityOrderModel orderModel) {
     final themeChange = Provider.of<DarkThemeProvider>(context);
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)), //this right here
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12.0)), //this right here
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10),
         child: Column(
@@ -322,7 +530,8 @@ class ActiveFreightOrderScreen extends StatelessWidget {
             const SizedBox(
               height: 10,
             ),
-            Text("OTP verify from customer".tr, style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+            Text("OTP verify from customer".tr,
+                style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
             Padding(
               padding: const EdgeInsets.only(top: 20),
               child: PinCodeTextField(
@@ -332,12 +541,24 @@ class ActiveFreightOrderScreen extends StatelessWidget {
                 pinTheme: PinTheme(
                   fieldHeight: 40,
                   fieldWidth: 40,
-                  activeColor: themeChange.getThem() ? AppColors.darkTextFieldBorder : AppColors.textFieldBorder,
-                  selectedColor: themeChange.getThem() ? AppColors.darkTextFieldBorder : AppColors.textFieldBorder,
-                  inactiveColor: themeChange.getThem() ? AppColors.darkTextFieldBorder : AppColors.textFieldBorder,
-                  activeFillColor: themeChange.getThem() ? AppColors.darkTextField : AppColors.textField,
-                  inactiveFillColor: themeChange.getThem() ? AppColors.darkTextField : AppColors.textField,
-                  selectedFillColor: themeChange.getThem() ? AppColors.darkTextField : AppColors.textField,
+                  activeColor: themeChange.getThem()
+                      ? AppColors.darkTextFieldBorder
+                      : AppColors.textFieldBorder,
+                  selectedColor: themeChange.getThem()
+                      ? AppColors.darkTextFieldBorder
+                      : AppColors.textFieldBorder,
+                  inactiveColor: themeChange.getThem()
+                      ? AppColors.darkTextFieldBorder
+                      : AppColors.textFieldBorder,
+                  activeFillColor: themeChange.getThem()
+                      ? AppColors.darkTextField
+                      : AppColors.textField,
+                  inactiveFillColor: themeChange.getThem()
+                      ? AppColors.darkTextField
+                      : AppColors.textField,
+                  selectedFillColor: themeChange.getThem()
+                      ? AppColors.darkTextField
+                      : AppColors.textField,
                   shape: PinCodeFieldShape.box,
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -351,23 +572,31 @@ class ActiveFreightOrderScreen extends StatelessWidget {
             const SizedBox(
               height: 10,
             ),
-            ButtonThem.buildButton(context, title: "OTP verify".tr, onPress: () async {
-              if (orderModel.otp.toString() == controller.otpController.value.text) {
+            ButtonThem.buildButton(context, title: "OTP verify".tr,
+                onPress: () async {
+              if (orderModel.otp.toString() ==
+                  controller.otpController.value.text) {
                 Get.back();
                 ShowToastDialog.showLoader("Please wait...".tr);
                 orderModel.status = Constant.rideInProgress;
 
-                await _api.getCustomer(orderModel.userId.toString()).then((value) async {
+                await _api
+                    .getCustomer(orderModel.userId.toString())
+                    .then((value) async {
                   if (value != null) {
                     await SendNotification.sendOneNotification(
                         token: value.fcmToken.toString(),
                         title: 'Ride Started'.tr,
-                        body: 'The ride has officially started. Please follow the designated route to the destination.'.tr,
+                        body:
+                            'The ride has officially started. Please follow the designated route to the destination.'
+                                .tr,
                         payload: {});
                   }
                 });
 
-                await _api.updateIntercityOrder(orderModel.id!, orderModel.toJson()).then((value) {
+                await _api
+                    .updateIntercityOrder(orderModel.id!, orderModel.toJson())
+                    .then((value) {
                   if (value == true) {
                     ShowToastDialog.closeLoader();
                     ShowToastDialog.showToast("Cargo Load successfully".tr);

@@ -33,7 +33,9 @@ class ProfileController extends GetxController {
       
       phoneNumberController.value.text = driverModel.value.phoneNumber.toString();
       countryCode.value = driverModel.value.countryCode.toString();
-      emailController.value.text = driverModel.value.email.toString();
+      // Only set email if it's not null and is a valid email
+      final email = driverModel.value.email;
+      emailController.value.text = (email != null && email.isNotEmpty && email != 'null') ? email : '';
       fullNameController.value.text = driverModel.value.fullName.toString();
       profileImage.value = driverModel.value.profilePic ?? '';
       isLoading.value = false;

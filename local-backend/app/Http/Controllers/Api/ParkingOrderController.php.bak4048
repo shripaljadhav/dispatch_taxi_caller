@@ -1,0 +1,98 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\ParkingOrder;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * @OA\Tag(
+ *     name="Parking Orders",
+ *     description="API endpoints for parking order management"
+ * )
+ * 
+ * ParkingOrderController
+ * 
+ * REST API endpoints for parking order management.
+ */
+class ParkingOrderController extends Controller
+{
+    /**
+     * Display a listing of parking orders.
+     */
+    public function index(Request $request)
+    {
+        try {
+            if (!Schema::hasTable('parking_orders')) {
+                return response()->json(['success' => false, 'message' => 'Parking orders table not found. Using defaults.', 'data' => null], 200);
+            }
+
+            return response()->json(['success' => false, 'message' => 'Parking order not found', 'data' => null], 200);
+        }
+    }
+
+    /**
+     * Format parking order for frontend consumption
+     */
+    private function formatParkingOrder($order)
+    {
+        $parkingDetails = is_array($order->parking_details) 
+            ? $order->parking_details 
+            : json_decode($order->parking_details, true) ?? [];
+
+        $userVehicle = is_array($order->user_vehicle) 
+            ? $order->user_vehicle 
+            : json_decode($order->user_vehicle, true) ?? [];
+
+        return [
+            'id' => $order->firebase_id ?? $order->order_id ?? $order->id,
+            'order_id' => $order->order_id,
+            'userId' => $order->customer_id,
+            'customer_id' => $order->customer_id,
+            'createdAt' => $order->created_at ? $order->created_at->toIso8601String() : null,
+            'paymentCompleted' => $order->payment_completed ?? false,
+            'paymentType' => $order->payment_type,
+            'payment_status' => $order->payment_status,
+            'status' => $order->status,
+            'duration' => $order->duration,
+            'bookingDate' => $order->booking_date ? $order->booking_date->toIso8601String() : null,
+            'bookingStartTime' => $order->booking_start_time ? $order->booking_start_time->toIso8601String() : null,
+            'bookingEndTime' => $order->booking_end_time ? $order->booking_end_time->toIso8601String() : null,
+            'parkingSlotId' => $order->parking_slot_id,
+            'parkingDetails' => [
+                'name' => $parkingDetails['name'] ?? '',
+                'address' => $parkingDetails['address'] ?? '',
+                'image' => $parkingDetails['image'] ?? '',
+                'location' => [
+                    'latitude' => $parkingDetails['location']['latitude'] ?? $parkingDetails['latitude'] ?? null,
+                    'longitude' => $parkingDetails['location']['longitude'] ?? $parkingDetails['longitude'] ?? null,
+                ],
+                'reviewCount' => $parkingDetails['reviewCount'] ?? $parkingDetails['review_count'] ?? 0,
+                'reviewSum' => $parkingDetails['reviewSum'] ?? $parkingDetails['review_sum'] ?? 0,
+            ],
+            'userVehicle' => [
+                'vehicleBrand' => [
+                    'name' => $userVehicle['vehicleBrand']['name'] ?? $userVehicle['brand'] ?? '',
+                ],
+                'vehicleModel' => [
+                    'name' => $userVehicle['vehicleModel']['name'] ?? $userVehicle['model'] ?? '',
+                ],
+                'vehicleNumber' => $userVehicle['vehicleNumber'] ?? $userVehicle['vehicle_number'] ?? '',
+            ],
+            'subTotal' => $order->sub_total,
+            'coupon' => is_array($order->coupon) ? $order->coupon : json_decode($order->coupon, true) ?? null,
+            'taxList' => is_array($order->tax_list) ? $order->tax_list : json_decode($order->tax_list, true) ?? [],
+            'adminCommission' => is_array($order->admin_commission) ? $order->admin_commission : json_decode($order->admin_commission, true) ?? null,
+        ];
+    }
+}
+
+
+
+
+
+
+

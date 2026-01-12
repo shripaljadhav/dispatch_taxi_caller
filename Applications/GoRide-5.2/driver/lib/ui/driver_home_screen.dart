@@ -8,6 +8,7 @@ import 'package:driver/constant/show_toast_dialog.dart';
 import 'package:driver/controller/dash_board_controller.dart';
 import 'package:driver/controller/home_controller.dart';
 import 'package:driver/controller/earnings_controller.dart';
+import 'package:driver/controller/driver_profile_controller.dart';
 import 'package:driver/model/api/order_api_model.dart';
 import 'package:driver/model/order_model.dart';
 import 'package:driver/services/api_service.dart';
@@ -15,6 +16,13 @@ import 'package:driver/themes/app_colors.dart';
 import 'package:driver/services/api_repository.dart';
 import 'package:driver/services/api_service.dart';
 import 'package:driver/widget/new_ride_bottom_sheet.dart';
+import 'package:driver/ui/earnings/earnings_dashboard_screen.dart';
+import 'package:driver/ui/home_screens/home_screen.dart';
+import 'package:driver/ui/home_screens/order_detail_screen.dart';
+import 'package:driver/ui/profile_screen/profile_screen.dart';
+import 'package:driver/utils/order_stream_adapter.dart';
+import 'package:driver/widget/location_view.dart';
+import 'package:driver/widget/user_view.dart';
 import 'dart:async';
 import 'dart:developer';
 
@@ -91,19 +99,37 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> with WidgetsBinding
   }
 
   void _startPolling() {
-    // Fetch immediately
-    _fetchNearbyOrders();
+    // Use DriverProfileController's isOnlineStatus for consistency with header toggle
+    final profileController = Get.put<DriverProfileController>(
+      DriverProfileController(),
+      permanent: false,
+    );
     
-    // Then poll every 5 seconds
+    // Fetch immediately if online
+    if (profileController.isOnlineStatus.value) {
+      _fetchNearbyOrders();
+    }
+    
+    // Then poll every 5 seconds - check online status from header toggle
     _pollingTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
-      if (_homeController.driverModel.value.isOnline == true) {
+      // Use DriverProfileController's isOnlineStatus (synced with header toggle)
+      final profileController = Get.put<DriverProfileController>(
+        DriverProfileController(),
+        permanent: false,
+      );
+      if (profileController.isOnlineStatus.value) {
         _fetchNearbyOrders();
       }
     });
   }
 
   Future<void> _fetchNearbyOrders() async {
-    if (_homeController.driverModel.value.isOnline != true) return;
+    // Use DriverProfileController's isOnlineStatus (synced with header toggle)
+    final profileController = Get.put<DriverProfileController>(
+      DriverProfileController(),
+      permanent: false,
+    );
+    if (!profileController.isOnlineStatus.value) return;
     if (Constant.currentLocation == null) return;
 
     try {
@@ -328,7 +354,12 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> with WidgetsBinding
 
   Widget _buildStatsCard() {
     return Obx(() {
-      final isOnline = _homeController.driverModel.value.isOnline == true;
+      // Use DriverProfileController's isOnlineStatus for real-time updates from header toggle
+      final profileController = Get.put<DriverProfileController>(
+        DriverProfileController(),
+        permanent: false,
+      );
+      final isOnline = profileController.isOnlineStatus.value;
       final todayEarnings = _earningsController.selectedPeriod.value == 'day'
           ? _earningsController.earningsData.value?.summary
           : null;
@@ -353,7 +384,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> with WidgetsBinding
         ),
         child: Column(
           children: [
-            // Online/Offline Toggle
+            // Online/Offline Toggle - Only toggle in driver_home_screen
             Row(
               children: [
                 Expanded(
@@ -373,35 +404,85 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> with WidgetsBinding
                       // Going online - check validations
                       ShowToastDialog.showLoader("Please wait");
                       
-                      if (_homeController.driverModel.value.documentVerification == false &&
+                      // Get fresh driver model data right before validation
+                      await profileController.loadDriverProfile(showLoading: false);
+                      final freshDriverModel = profileController.driverProfile.value;
+                      
+                      if (freshDriverModel == null) {
+                        ShowToastDialog.closeLoader();
+                        ShowToastDialog.showToast('Failed to load driver profile'.tr);
+                        return;
+                      }
+                      
+                      if (freshDriverModel.documentVerification == false &&
                           Constant.isVerifyDocument == true) {
                         ShowToastDialog.closeLoader();
                         ShowToastDialog.showToast("Document verification pending".tr);
                         return;
-                      } else if (_homeController.driverModel.value.vehicleInformation == null ||
-                          _homeController.driverModel.value.serviceId == null) {
+                      } else if (freshDriverModel.vehicleInformation == null ||
+                          freshDriverModel.serviceId == null) {
                         ShowToastDialog.closeLoader();
                         ShowToastDialog.showToast("Complete vehicle information first".tr);
                         return;
                       }
+                      
+                      // Check subscription if required
+                      bool subscriptionRequired = Constant.isSubscriptionModelApplied == true || 
+                                                 (Constant.adminCommission?.isEnabled == true);
+                      
+                      if (subscriptionRequired) {
+                        bool hasValidSubscription = false;
+                        
+                        // Check if driver has subscription
+                        if (freshDriverModel.subscriptionPlanId != null && 
+                            freshDriverModel.subscriptionPlanId!.isNotEmpty) {
+                          // Check expiry date
+                          if (freshDriverModel.subscriptionExpiryDate == null) {
+                            // Check if unlimited plan
+                            if (freshDriverModel.subscriptionPlan?.expiryDay == '-1') {
+                              hasValidSubscription = true;
+                            } else {
+                              hasValidSubscription = false;
+                            }
+                          } else {
+                            // Check if expiry date is in future
+                            try {
+                              DateTime expiryDate = freshDriverModel.subscriptionExpiryDate!;
+                              hasValidSubscription = expiryDate.isAfter(DateTime.now());
+                            } catch (e) {
+                              hasValidSubscription = false;
+                            }
+                          }
+                        }
+                        
+                        if (!hasValidSubscription) {
+                          ShowToastDialog.closeLoader();
+                          ShowToastDialog.showToast("Please subscribe to a plan to go online".tr);
+                          return;
+                        }
+                      }
+                    } else {
+                      ShowToastDialog.showLoader("Please wait".tr);
                     }
 
                     // Update online status via API
-                    try {
+                    final success = await profileController.updateOnlineStatus(value);
+                    
+                    if (!success) {
+                      ShowToastDialog.showToast('Failed to update status'.tr);
+                    } else {
+                      // Update local model
                       _homeController.driverModel.value.isOnline = value;
-                      await _api.updateDriver(_homeController.driverModel.value.id!, _homeController.driverModel.value.toJson());
                       _homeController.driverModel.refresh();
-                    } catch (e) {
-                      log('Error updating online status: $e');
+                      
+                      if (value) {
+                        _startPolling();
+                      } else {
+                        _pollingTimer?.cancel();
+                      }
                     }
                     
                     ShowToastDialog.closeLoader();
-                    
-                    if (value) {
-                      _startPolling();
-                    } else {
-                      _pollingTimer?.cancel();
-                    }
                   },
                   activeColor: Colors.green,
                 ),
@@ -454,6 +535,19 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> with WidgetsBinding
                     ),
                   ),
                 ],
+              ),
+            ] else ...[
+              // Offline message - toggle is right above
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Text(
+                  'Turn on the toggle above to start receiving rides'.tr,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: Colors.grey[500],
+                  ),
+                  textAlign: TextAlign.center,
+                ),
               ),
             ],
           ],
@@ -517,15 +611,8 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> with WidgetsBinding
             onTap: () {
               log('🔘 [DriverHomeScreen] Orders button tapped');
               try {
-                // Try to find existing controller or navigate directly
-                if (Get.isRegistered<DashBoardController>()) {
-                  final dashboardController = Get.find<DashBoardController>();
-                  dashboardController.onSelectItem(1);
-                } else {
-                  // Navigate to orders screen directly
-                  Get.back(); // Go back to dashboard
-                  Get.find<DashBoardController>().selectedDrawerIndex.value = 0;
-                }
+                // Navigate to City orders screen (HomeScreen with bottom tabs: New, Accepted, Active, Completed)
+                Get.off(() => const HomeScreen());
               } catch (e) {
                 log('❌ [DriverHomeScreen] Error navigating to Orders: $e');
                 ShowToastDialog.showToast('Unable to navigate to Orders');
@@ -573,17 +660,22 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> with WidgetsBinding
             onTap: () {
               log('🔘 [DriverHomeScreen] Profile button tapped');
               try {
-                // Try to find existing controller or navigate directly
-                if (Get.isRegistered<DashBoardController>()) {
-                  final dashboardController = Get.find<DashBoardController>();
-                  dashboardController.onSelectItem(8);
-                } else {
-                  // Navigate back to dashboard and select profile
-                  Get.back();
-                }
+                // Navigate directly to ProfileScreen
+                Get.to(() => const ProfileScreen());
               } catch (e) {
                 log('❌ [DriverHomeScreen] Error navigating to Profile: $e');
-                ShowToastDialog.showToast('Unable to navigate to Profile');
+                // Fallback: Try via dashboard controller
+                try {
+                  if (Get.isRegistered<DashBoardController>()) {
+                    final dashboardController = Get.find<DashBoardController>();
+                    dashboardController.onSelectItem(8); // Profile is at index 8
+                    Get.back(); // Close DriverHomeScreen
+                  } else {
+                    Get.to(() => const ProfileScreen());
+                  }
+                } catch (e2) {
+                  ShowToastDialog.showToast('Unable to navigate to Profile');
+                }
               }
             },
           ),
@@ -639,4 +731,5 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> with WidgetsBinding
       ),
     );
   }
+
 }

@@ -118,22 +118,25 @@ class AcceptedIntercityOrders extends StatelessWidget {
                                                   }
                                                   return FutureBuilder<DriverIdAcceptReject?>(
                                                     future: ApiRepository().getInterCItyAcceptedOrders(orderModel.id.toString(), driverIdSnapshot.data!),
-                                                builder: (context, snapshot) {
-                                                  switch (snapshot.connectionState) {
-                                                    case ConnectionState.waiting:
-                                                      return Constant.loader(context);
-                                                    case ConnectionState.done:
-                                                      if (snapshot.hasError) {
-                                                        return Text(snapshot.error.toString());
-                                                      } else {
-                                                        DriverIdAcceptReject driverIdAcceptReject = snapshot.data!;
-                                                        return Text(Constant.amountShow(amount: driverIdAcceptReject.offerAmount.toString()),
-                                                            style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18));
+                                                    builder: (context, snapshot) {
+                                                      switch (snapshot.connectionState) {
+                                                        case ConnectionState.waiting:
+                                                          return Constant.loader(context);
+                                                        case ConnectionState.done:
+                                                          if (snapshot.hasError) {
+                                                            return Text(snapshot.error.toString());
+                                                          } else {
+                                                            DriverIdAcceptReject driverIdAcceptReject = snapshot.data!;
+                                                            return Text(Constant.amountShow(amount: driverIdAcceptReject.offerAmount.toString()),
+                                                                style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18));
+                                                          }
+                                                        default:
+                                                          return Text('Error'.tr);
                                                       }
-                                                    default:
-                                                      return Text('Error'.tr);
-                                                  }
-                                                }),
+                                                    },
+                                                  );
+                                                },
+                                              ),
                                             orderModel.intercityServiceId == Constant.parcelServiceId
                                                 ? const SizedBox()
                                                 : Text(" For ${orderModel.numberOfPassenger} Person".tr, style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 18)),

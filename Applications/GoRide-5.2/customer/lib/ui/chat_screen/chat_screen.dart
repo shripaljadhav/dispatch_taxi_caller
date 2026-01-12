@@ -15,9 +15,7 @@ import 'package:customer/ui/chat_screen/FullScreenVideoViewer.dart';
 import 'package:customer/utils/DarkThemeProvider.dart';
 import 'package:customer/services/api_repository.dart';
 import 'package:customer/services/api_service.dart';
-import 'package:customer/widget/firebase_pagination/src/firestore_pagination.dart';
-import 'package:customer/widget/firebase_pagination/src/models/view_type.dart';
-import 'package:customer/widget/geoflutterfire/src/stubs/cloud_firestore_stub.dart' as firestore;
+import 'package:customer/services/websocket_service.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -46,14 +44,122 @@ class _ChatScreensState extends State<ChatScreens> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _controller = ScrollController();
   final ApiRepository _api = ApiRepository();
+  final WebSocketService _wsService = WebSocketService();
   String? _currentUserId;
+  List<ConversationModel> _messages = [];
+  bool _isLoading = true;
+  StreamSubscription<Map<String, dynamic>>? _wsSubscription;
+
+  Future<void> _initUserId() async {
+    _currentUserId = await ApiService.instance.getUserId();
+  }
+
+  Future<void> _loadMessages() async {
+    if (widget.orderId == null) {
+      setState(() => _isLoading = false);
+      return;
+    }
+
+    try {
+      setState(() => _isLoading = true);
+      final messages = await _api.getChatMessages(widget.orderId!);
+      
+      setState(() {
+        _messages = messages.map((msg) => _convertApiMessageToConversation(msg)).toList();
+        _isLoading = false;
+      });
+      
+      // Scroll to bottom after loading
+      if (_controller.hasClients) {
+        Timer(const Duration(milliseconds: 300), () {
+          if (_controller.hasClients) {
+            _controller.jumpTo(_controller.position.maxScrollExtent);
+          }
+        });
+      }
+    } catch (e) {
+      print('Error loading messages: $e');
+      setState(() => _isLoading = false);
+    }
+  }
+
+  ConversationModel _convertApiMessageToConversation(Map<String, dynamic> apiMsg) {
+    // Convert API response to ConversationModel
+    final senderId = apiMsg['sender_id']?.toString() ?? '';
+    final messageType = apiMsg['message_type'] ?? 'text';
+    final mediaUrl = apiMsg['media_url'] as String?;
+    
+    Url? url;
+    if (mediaUrl != null && messageType != 'text') {
+      url = Url(
+        url: mediaUrl,
+        mime: messageType == 'image' ? 'image/jpeg' : messageType == 'video' ? 'video/mp4' : '',
+      );
+    }
+
+    return ConversationModel(
+      id: apiMsg['id']?.toString() ?? const Uuid().v4(),
+      senderId: senderId,
+      receiverId: senderId == _currentUserId ? widget.driverId : widget.customerId,
+      orderId: apiMsg['order_id']?.toString() ?? widget.orderId,
+      message: apiMsg['message'] ?? '',
+      messageType: messageType,
+      url: url,
+      createdAt: apiMsg['created_at'] != null 
+          ? DateTime.tryParse(apiMsg['created_at'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+    );
+  }
+
+  void _setupWebSocketSubscription() {
+    if (widget.orderId == null) return;
+
+    // Initialize WebSocket connection
+    _wsService.initialize();
+
+    // Subscribe to order chat channel
+    final channel = 'order_chat_${widget.orderId}';
+    _wsSubscription = _wsService.subscribe(channel, eventName: 'new_message')
+        .listen((data) {
+      if (data['type'] == 'new_message' && data['message'] != null) {
+        final messageData = data['message'] as Map<String, dynamic>;
+        final conversation = _convertApiMessageToConversation(messageData);
+        
+        setState(() {
+          // Check if message already exists (avoid duplicates)
+          if (!_messages.any((m) => m.id == conversation.id)) {
+            _messages.add(conversation);
+            // Scroll to bottom
+            if (_controller.hasClients) {
+              Timer(const Duration(milliseconds: 100), () {
+                if (_controller.hasClients) {
+                  _controller.jumpTo(_controller.position.maxScrollExtent);
+                }
+              });
+            }
+          }
+        });
+      }
+    }, onError: (error) {
+      print('WebSocket subscription error: $error');
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    if (_controller.hasClients) {
-      Timer(const Duration(milliseconds: 500), () => _controller.jumpTo(_controller.position.maxScrollExtent));
-    }
+    _initUserId().then((_) {
+      _loadMessages();
+      _setupWebSocketSubscription();
+    });
+  }
+
+  @override
+  void dispose() {
+    _wsSubscription?.cancel();
+    _messageController.dispose();
+    _controller.dispose();
+    super.dispose();
   }
 
   @override
@@ -84,28 +190,20 @@ class _ChatScreensState extends State<ChatScreens> {
                     // currentRecordingState = RecordingState.HIDDEN;
                   });
                 },
-                child: FirestorePagination(
-                  controller: _controller,
-                  physics: const BouncingScrollPhysics(),
-                  itemBuilder: (context, documentSnapshots, index) {
-                    ConversationModel inboxModel = ConversationModel.fromJson(documentSnapshots[index].data() as Map<String, dynamic>);
-                    return FutureBuilder<String?>(
-                      future: ApiService.instance.getUserId(),
-                      builder: (context, userIdSnapshot) {
-                        if (!userIdSnapshot.hasData) return const SizedBox.shrink();
-                        return chatItemView(inboxModel.senderId == userIdSnapshot.data, inboxModel);
-                      },
-                    );
-                  },
-                  onEmpty: Center(child: Text("No Conversion found".tr)),
-                  // orderBy is compulsory to enable pagination
-                  // Firebase removed - using MySQL backend via API
-                  query: firestore.CollectionReference(), // Stub - chat should use API instead
-                  //Change types customerId
-                  viewType: ViewType.list,
-                  // to fetch real-time data
-                  isLive: true,
-                ),
+                child: _isLoading
+                    ? Center(child: CircularProgressIndicator())
+                    : _messages.isEmpty
+                        ? Center(child: Text("No messages found".tr))
+                        : ListView.builder(
+                            controller: _controller,
+                            physics: const BouncingScrollPhysics(),
+                            itemCount: _messages.length,
+                            itemBuilder: (context, index) {
+                              final message = _messages[index];
+                              final isMe = message.senderId == _currentUserId;
+                              return chatItemView(isMe, message);
+                            },
+                          ),
               ),
             ),
             Padding(
@@ -337,62 +435,76 @@ class _ChatScreensState extends State<ChatScreens> {
   }
 
   _sendMessage(String message, Url? url, String videoThumbnail, String messageType) async {
-    InboxModel inboxModel = InboxModel(
-        lastSenderId: widget.customerId,
-        customerId: widget.customerId,
-        customerName: widget.customerName,
-        driverId: widget.driverId,
-        driverName: widget.driverName,
-        driverProfileImage: widget.driverProfileImage,
-        createdAt: DateTime.now(),
-        orderId: widget.orderId,
-        customerProfileImage: widget.customerProfileImage,
-        lastMessage: _messageController.text);
-
-    await _api.sendChatMessage(
-      orderId: widget.orderId ?? '',
-      message: message,
-      senderId: int.parse(_currentUserId ?? '0'),
-      senderType: 'customer',
-      messageType: messageType,
-      mediaUrl: url?.url,
-    );
-
-    ConversationModel conversationModel = ConversationModel(
-        id: const Uuid().v4(),
-        message: message,
-        senderId: _currentUserId ?? '',
-        receiverId: widget.driverId,
-        createdAt: DateTime.now(),
-        url: url,
-        orderId: widget.orderId,
-        messageType: messageType,
-        videoThumbnail: videoThumbnail);
-
-    if (url != null) {
-      if (url.mime.contains('image')) {
-        conversationModel.message = "sent an image";
-      } else if (url.mime.contains('video')) {
-        conversationModel.message = "sent an Video";
-      } else if (url.mime.contains('audio')) {
-        conversationModel.message = "Sent a voice message";
-      }
+    if (widget.orderId == null || _currentUserId == null) {
+      ShowToastDialog.showToast("Unable to send message".tr);
+      return;
     }
 
-    // Message already sent via API above
+    try {
+      // Send message via API
+      final messageData = await _api.sendChatMessage(
+        orderId: widget.orderId!,
+        message: message,
+        senderId: int.parse(_currentUserId!),
+        senderType: 'customer',
+        messageType: messageType,
+        mediaUrl: url?.url,
+      );
 
-    Map<String, dynamic> playLoad = <String, dynamic>{
-      "type": "chat",
-      "driverId": widget.driverId,
-      "customerId": widget.customerId,
-      "orderId": widget.orderId,
-    };
+      if (messageData != null) {
+        // Optimistically add the message to the list (WebSocket will also send it, but this prevents reload)
+        final conversation = _convertApiMessageToConversation(messageData);
+        setState(() {
+          // Check if message already exists (avoid duplicates from WebSocket)
+          if (!_messages.any((m) => m.id == conversation.id)) {
+            _messages.add(conversation);
+          }
+        });
+        
+        // Scroll to bottom
+        if (_controller.hasClients) {
+          Timer(const Duration(milliseconds: 100), () {
+            if (_controller.hasClients) {
+              _controller.jumpTo(_controller.position.maxScrollExtent);
+            }
+          });
+        }
 
-    SendNotification.sendOneNotification(
-        title: "${widget.customerName} ${messageType == "image" ? messageType == "video" ? "sent video to you" : "sent image to you" : "sent message to you"}",
-        body: conversationModel.message.toString(),
-        token: widget.token.toString(),
-        payload: playLoad);
+        // Send notification
+        Map<String, dynamic> playLoad = <String, dynamic>{
+          "type": "chat",
+          "driverId": widget.driverId,
+          "customerId": widget.customerId,
+          "orderId": widget.orderId,
+        };
+
+        String notificationBody = message;
+        if (url != null) {
+          if (url.mime.contains('image')) {
+            notificationBody = "sent an image";
+          } else if (url.mime.contains('video')) {
+            notificationBody = "sent a video";
+          } else if (url.mime.contains('audio')) {
+            notificationBody = "Sent a voice message";
+          }
+        }
+
+        // Send notification if token is available
+        if (widget.token != null && widget.token!.isNotEmpty) {
+          SendNotification.sendOneNotification(
+            title: "${widget.customerName} ${messageType == "image" ? "sent image to you" : messageType == "video" ? "sent video to you" : "sent message to you"}",
+            body: notificationBody,
+            token: widget.token.toString(),
+            payload: playLoad,
+          );
+        }
+      } else {
+        ShowToastDialog.showToast("Failed to send message".tr);
+      }
+    } catch (e) {
+      print('Error sending message: $e');
+      ShowToastDialog.showToast("Failed to send message".tr);
+    }
   }
 
   final ImagePicker _imagePicker = ImagePicker();

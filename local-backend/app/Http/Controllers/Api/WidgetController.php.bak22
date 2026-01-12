@@ -1,0 +1,940 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\WidgetConfiguration;
+use App\Models\Order;
+use App\Models\Customer;
+use App\Models\Service;
+use App\Models\Zone;
+use App\Models\Tenant;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * @OA\Tag(
+ *     name="Widget",
+ *     description="API endpoints for web booking widget configuration and management"
+ * )
+ * 
+ * WidgetController
+ * 
+ * REST API endpoints for web booking widget management
+ */
+class WidgetController extends Controller
+{    public function __construct()
+    {
+            }
+
+    /**
+     * Display a listing of widget configurations.
+     * 
+     * GET /api/widget/configs
+     */
+    public function index(Request $request)
+    {
+        try {
+            $query = WidgetConfiguration::with(['tenant']);
+
+            // Tenant isolation
+            if ($request->has('tenant_id')) {
+                $query->where('tenant_id', $request->get('tenant_id'));
+            }
+
+            // Filter by active status
+            if ($request->has('is_active')) {
+                $query->where('is_active', $request->boolean('is_active'));
+            }
+
+            // Handle DataTables search
+            $searchValue = null;
+            if ($request->has('search')) {
+                $searchParam = $request->get('search');
+                if (is_array($searchParam) && isset($searchParam['value'])) {
+                    $searchValue = $searchParam['value'];
+                } elseif (is_string($searchParam)) {
+                    $searchValue = $searchParam;
+                }
+            }
+
+            if (!empty($searchValue)) {
+                $query->where(function($q) use ($searchValue) {
+                    $q->where('name', 'like', "%{$searchValue}%")
+                      ->orWhere('widget_key', 'like', "%{$searchValue}%")
+                      ->orWhere('description', 'like', "%{$searchValue}%");
+                });
+            }
+
+            $query->orderBy('created_at', 'desc');
+
+            // Check if DataTables request
+            if ($request->has('draw')) {
+                $start = $request->get('start', 0);
+                $length = $request->get('length', 10);
+                
+                $totalQuery = Schema::hasTable('widget_configurations') ? WidgetConfiguration::query() : collect();
+                if ($request->has('tenant_id')) {
+                    $totalQuery->where('tenant_id', $request->get('tenant_id'));
+                }
+                $recordsTotal = $totalQuery->count();
+                
+                $recordsFiltered = $query->count();
+                $widgets = $query->skip($start)->take($length)->get();
+                
+                return response()->json([
+                    'draw' => intval($request->get('draw', 1)),
+                    'recordsTotal' => $recordsTotal,
+                    'recordsFiltered' => $recordsFiltered,
+                    'data' => $widgets,
+                ]);
+            }
+
+            // Regular pagination
+            $perPage = $request->get('per_page', 15);
+            $widgets = $query->paginate($perPage);
+
+            return response()->json([
+                'success' => true,
+                'data' => $widgets,
+            ], 200);
+
+        } catch (\Exception $e) {
+            Log::error('Error fetching widget configurations', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch widget configurations',
+                'error' => config('app.debug') ? $e->getMessage() : 'An error occurred',
+            ], 500);
+        }
+    }
+
+    /**
+     * Create a new widget configuration.
+     * 
+     * POST /api/widget/configs
+     */
+    public function store(Request $request)
+    {
+        try {
+            // Normalize empty strings to null for optional fields BEFORE validation
+            $input = $request->all();
+            $input['primary_color'] = (!empty($input['primary_color']) && trim($input['primary_color']) !== '') ? trim($input['primary_color']) : null;
+            $input['secondary_color'] = (!empty($input['secondary_color']) && trim($input['secondary_color']) !== '') ? trim($input['secondary_color']) : null;
+            $input['logo_url'] = (!empty($input['logo_url']) && trim($input['logo_url']) !== '') ? trim($input['logo_url']) : null;
+            $input['favicon_url'] = (!empty($input['favicon_url']) && trim($input['favicon_url']) !== '') ? trim($input['favicon_url']) : null;
+            $input['widget_position'] = (!empty($input['widget_position']) && trim($input['widget_position']) !== '') ? trim($input['widget_position']) : 'bottom-right';
+            $input['widget_size'] = (!empty($input['widget_size']) && trim($input['widget_size']) !== '') ? trim($input['widget_size']) : 'medium';
+            $request->merge($input);
+
+            $validator = Validator::make($input, [
+                'name' => 'required|string|max:255',
+                'description' => 'nullable|string',
+                'tenant_id' => 'nullable|exists:tenants,id',
+                'primary_color' => ['nullable', function ($attribute, $value, $fail) {
+                    if ($value !== null && $value !== '' && !preg_match('/^#[0-9A-Fa-f]{6}$/', $value)) {
+                        $fail('The primary color format is invalid.');
+                    }
+                }],
+                'secondary_color' => ['nullable', function ($attribute, $value, $fail) {
+                    if ($value !== null && $value !== '' && !preg_match('/^#[0-9A-Fa-f]{6}$/', $value)) {
+                        $fail('The secondary color format is invalid.');
+                    }
+                }],
+                'logo_url' => ['nullable', function ($attribute, $value, $fail) {
+                    if ($value !== null && $value !== '' && !filter_var($value, FILTER_VALIDATE_URL)) {
+                        $fail('The logo url must be a valid URL.');
+                    }
+                }, 'max:500'],
+                'favicon_url' => ['nullable', function ($attribute, $value, $fail) {
+                    if ($value !== null && $value !== '' && !filter_var($value, FILTER_VALIDATE_URL)) {
+                        $fail('The favicon url must be a valid URL.');
+                    }
+                }, 'max:500'],
+                'language' => 'nullable|string|max:10',
+                'widget_position' => 'required|in:bottom-right,bottom-left,inline,modal',
+                'widget_size' => 'required|in:small,medium,large,full',
+            ]);
+
+            if ($validator->fails()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validation failed',
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+
+            $widgetData = $request->only([
+                'tenant_id',
+                'name',
+                'description',
+                'primary_color',
+                'secondary_color',
+                'logo_url',
+                'favicon_url',
+                'language',
+                'supported_languages',
+                'translations',
+                'is_active',
+                'show_company_name',
+                'show_logo',
+                'allow_guest_booking',
+                'require_phone_verification',
+                'allowed_services',
+                'allowed_zones',
+                'show_fare_estimate',
+                'show_payment_options',
+                'default_payment_methods',
+                'widget_position',
+                'widget_size',
+                'show_on_mobile',
+                'show_on_desktop',
+                'send_booking_confirmation_email',
+                'send_booking_confirmation_sms',
+                'confirmation_email_template',
+                'confirmation_sms_template',
+                'custom_css',
+                'custom_js',
+                'settings',
+                'google_analytics_id',
+                'facebook_pixel_id',
+                'custom_tracking_codes',
+                'notes',
+            ]);
+
+            // Generate widget key if not provided
+            if (empty($widgetData['widget_key'])) {
+                $widgetData['widget_key'] = WidgetConfiguration::generateUniqueKey();
+            }
+
+            // Set defaults
+            $widgetData['is_active'] = $request->get('is_active', true);
+            $widgetData['show_company_name'] = $request->get('show_company_name', true);
+            $widgetData['show_logo'] = $request->get('show_logo', true);
+            $widgetData['allow_guest_booking'] = $request->get('allow_guest_booking', true);
+            $widgetData['show_fare_estimate'] = $request->get('show_fare_estimate', true);
+            $widgetData['show_payment_options'] = $request->get('show_payment_options', true);
+            $widgetData['show_on_mobile'] = $request->get('show_on_mobile', true);
+            $widgetData['show_on_desktop'] = $request->get('show_on_desktop', true);
+            $widgetData['send_booking_confirmation_email'] = $request->get('send_booking_confirmation_email', true);
+            $widgetData['widget_position'] = $request->get('widget_position', 'bottom-right');
+            $widgetData['widget_size'] = $request->get('widget_size', 'medium');
+            $widgetData['language'] = $request->get('language', 'en');
+
+            $widget = WidgetConfiguration::create($widgetData);
+
+            // Generate embed code
+            $widget->embed_code = $widget->generateEmbedCode();
+            $widget->save();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Widget configuration created successfully',
+                'data' => $widget,
+            ], 201);
+
+        } catch (\Exception $e) {
+            Log::error('Error creating widget configuration', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to create widget configuration',
+                'error' => config('app.debug') ? $e->getMessage() : 'An error occurred',
+            ], 500);
+        }
+    }
+
+    /**
+     * Display the specified widget configuration.
+     * 
+     * GET /api/widget/configs/{id}
+     */
+    public function show($id)
+    {
+        try {
+            $widget = WidgetConfiguration::with(['tenant'])->findOrFail($id);
+
+            return response()->json([
+                'success' => true,
+                'data' => $widget,
+            ], 200);
+
+        } catch (\Exception $e) {
+            Log::error('Error fetching widget configuration', [
+                'error' => $e->getMessage(),
+                'widget_id' => $id,
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Widget configuration not found',
+            ], 404);
+        }
+    }
+
+    /**
+     * Update the specified widget configuration.
+     * 
+     * PUT /api/widget/configs/{id}
+     */
+    public function update(Request $request, $id)
+    {
+        try {
+            $widget = WidgetConfiguration::findOrFail($id);
+
+            // Normalize empty strings to null for optional fields BEFORE validation
+            $input = $request->all();
+            $input['primary_color'] = (!empty($input['primary_color']) && trim($input['primary_color']) !== '') ? trim($input['primary_color']) : null;
+            $input['secondary_color'] = (!empty($input['secondary_color']) && trim($input['secondary_color']) !== '') ? trim($input['secondary_color']) : null;
+            $input['logo_url'] = (!empty($input['logo_url']) && trim($input['logo_url']) !== '') ? trim($input['logo_url']) : null;
+            $input['favicon_url'] = (!empty($input['favicon_url']) && trim($input['favicon_url']) !== '') ? trim($input['favicon_url']) : null;
+            $input['widget_position'] = (!empty($input['widget_position']) && trim($input['widget_position']) !== '') ? trim($input['widget_position']) : ($widget->widget_position ?? 'bottom-right');
+            $input['widget_size'] = (!empty($input['widget_size']) && trim($input['widget_size']) !== '') ? trim($input['widget_size']) : ($widget->widget_size ?? 'medium');
+            $request->merge($input);
+
+            $validator = Validator::make($input, [
+                'name' => 'sometimes|required|string|max:255',
+                'primary_color' => ['nullable', function ($attribute, $value, $fail) {
+                    if ($value !== null && $value !== '' && !preg_match('/^#[0-9A-Fa-f]{6}$/', $value)) {
+                        $fail('The primary color format is invalid.');
+                    }
+                }],
+                'secondary_color' => ['nullable', function ($attribute, $value, $fail) {
+                    if ($value !== null && $value !== '' && !preg_match('/^#[0-9A-Fa-f]{6}$/', $value)) {
+                        $fail('The secondary color format is invalid.');
+                    }
+                }],
+                'logo_url' => ['nullable', function ($attribute, $value, $fail) {
+                    if ($value !== null && $value !== '' && !filter_var($value, FILTER_VALIDATE_URL)) {
+                        $fail('The logo url must be a valid URL.');
+                    }
+                }, 'max:500'],
+                'favicon_url' => ['nullable', function ($attribute, $value, $fail) {
+                    if ($value !== null && $value !== '' && !filter_var($value, FILTER_VALIDATE_URL)) {
+                        $fail('The favicon url must be a valid URL.');
+                    }
+                }, 'max:500'],
+                'widget_position' => 'required|in:bottom-right,bottom-left,inline,modal',
+                'widget_size' => 'required|in:small,medium,large,full',
+            ]);
+
+            if ($validator->fails()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validation failed',
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+
+            $widgetData = $request->only([
+                'name',
+                'description',
+                'primary_color',
+                'secondary_color',
+                'logo_url',
+                'favicon_url',
+                'language',
+                'supported_languages',
+                'translations',
+                'is_active',
+                'show_company_name',
+                'show_logo',
+                'allow_guest_booking',
+                'require_phone_verification',
+                'allowed_services',
+                'allowed_zones',
+                'show_fare_estimate',
+                'show_payment_options',
+                'default_payment_methods',
+                'widget_position',
+                'widget_size',
+                'show_on_mobile',
+                'show_on_desktop',
+                'send_booking_confirmation_email',
+                'send_booking_confirmation_sms',
+                'confirmation_email_template',
+                'confirmation_sms_template',
+                'custom_css',
+                'custom_js',
+                'settings',
+                'google_analytics_id',
+                'facebook_pixel_id',
+                'custom_tracking_codes',
+                'notes',
+            ]);
+
+            $widget->update($widgetData);
+
+            // Regenerate embed code if key or settings changed
+            if ($request->hasAny(['widget_position', 'widget_size', 'is_active'])) {
+                $widget->embed_code = $widget->generateEmbedCode();
+                $widget->save();
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Widget configuration updated successfully',
+                'data' => $widget->fresh(),
+            ], 200);
+
+        } catch (\Exception $e) {
+            Log::error('Error updating widget configuration', [
+                'error' => $e->getMessage(),
+                'widget_id' => $id,
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to update widget configuration',
+                'error' => config('app.debug') ? $e->getMessage() : 'An error occurred',
+            ], 500);
+        }
+    }
+
+    /**
+     * Remove the specified widget configuration.
+     * 
+     * DELETE /api/widget/configs/{id}
+     */
+    public function destroy($id)
+    {
+        try {
+            $widget = WidgetConfiguration::findOrFail($id);
+            $widget->delete();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Widget configuration deleted successfully',
+            ], 200);
+
+        } catch (\Exception $e) {
+            Log::error('Error deleting widget configuration', [
+                'error' => $e->getMessage(),
+                'widget_id' => $id,
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to delete widget configuration',
+            ], 500);
+        }
+    }
+
+    /**
+     * Get embed code for widget configuration.
+     * 
+     * GET /api/widget/configs/{id}/code
+     */
+    public function getEmbedCode($id)
+    {
+        try {
+            $widget = WidgetConfiguration::findOrFail($id);
+
+            if (!$widget->isActive()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Widget is not active',
+                ], 400);
+            }
+
+            $embedCode = $widget->generateEmbedCode();
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'embed_code' => $embedCode,
+                    'widget_key' => $widget->widget_key,
+                    'widget_js_url' => $widget->getWidgetJsUrl(),
+                    'instructions' => [
+                        'step1' => 'Copy the embed code below',
+                        'step2' => 'Paste it into your website HTML where you want the widget to appear',
+                        'step3' => 'The widget will automatically load and display',
+                    ],
+                ],
+            ], 200);
+
+        } catch (\Exception $e) {
+            Log::error('Error generating embed code', [
+                'error' => $e->getMessage(),
+                'widget_id' => $id,
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to generate embed code',
+            ], 500);
+        }
+    }
+
+    /**
+     * Get public widget configuration (for widget JS to load).
+     * 
+     * GET /api/widget/{widgetKey}/config
+     */
+    public function getPublicConfig($widgetKey)
+    {
+        try {
+            $widget = WidgetConfiguration::where('widget_key', $widgetKey)
+                ->where('is_active', true)
+                ->firstOrFail();
+
+            // Increment embed count
+            $widget->incrementEmbedCount();
+
+            return response()->json([
+                'success' => true,
+                'data' => $widget->toPublicArray(),
+            ], 200);
+
+        } catch (\Exception $e) {
+            Log::error('Error fetching public widget config', [
+                'error' => $e->getMessage(),
+                'widget_key' => $widgetKey,
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Widget not found or inactive',
+            ], 404);
+        }
+    }
+
+    /**
+     * Create booking from widget.
+     * 
+     * POST /api/widget/bookings
+     */
+    public function createBooking(Request $request)
+    {
+        try {
+            // Check if widget_configurations table exists
+            if (!Schema::hasTable('widget_configurations')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Widget feature not available (table not found)',
+                ], 200);
+            }
+            
+            $validator = Validator::make($request->all(), [
+                'widget_key' => 'required|string|exists:widget_configurations,widget_key',
+                'source_address' => 'required|string',
+                'source_latitude' => 'required|numeric',
+                'source_longitude' => 'required|numeric',
+                'destination_address' => 'required|string',
+                'destination_latitude' => 'required|numeric',
+                'destination_longitude' => 'required|numeric',
+                'service_id' => 'required|exists:services,id',
+                'payment_type' => 'required|string|in:cash,card,wallet,upi',
+                'customer_name' => 'required|string',
+                'customer_phone' => 'required|string',
+                'customer_email' => 'nullable|email',
+                'zone_id' => 'nullable|exists:zones,id',
+                'vehicle_type_id' => 'nullable|exists:vehicle_types,id',
+                'is_ac_selected' => 'nullable|boolean',
+                'is_scheduled' => 'nullable|boolean',
+                'scheduled_at' => 'nullable|date|after:now',
+                'coupon_code' => 'nullable|string|max:50',
+                'passenger_name' => 'nullable|required_if:is_someone_else,true|string',
+                'passenger_phone' => 'nullable|required_if:is_someone_else,true|string',
+            ]);
+
+            if ($validator->fails()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validation failed',
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+
+            // Get widget configuration
+            // Check if widget_configurations table exists
+            if (!\Illuminate\Support\Facades\Schema::hasTable('widget_configurations')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Widget feature not available (table not found)',
+                ], 200);
+            }
+            
+            $widget = WidgetConfiguration::where('widget_key', $request->widget_key)
+                ->where('is_active', true)
+                ->firstOrFail();
+
+            // Check service is allowed
+            if (!$widget->isServiceAllowed($request->service_id)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Service not allowed for this widget',
+                ], 403);
+            }
+
+            // Check zone is allowed
+            if ($request->has('zone_id') && !$widget->isZoneAllowed($request->zone_id)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Zone not allowed for this widget',
+                ], 403);
+            }
+
+            DB::beginTransaction();
+
+            // Get or create customer - use DualWriteService to ensure Firebase sync
+            $customer = Customer::where('phone_number', $request->customer_phone)->first();
+            
+            if (!$customer) {
+                if (!$widget->allow_guest_booking) {
+                    DB::rollBack();
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Guest bookings are not allowed. Please create an account first.',
+                    ], 403);
+                }
+
+                // Create guest customer using DualWriteService to sync to Firebase
+                // Generate a Firebase ID for the customer (will be used as document ID in Firebase)
+
+                
+                $customer = Customer::create([
+                    'tenant_id' => $widget->tenant_id,
+
+                    'full_name' => $request->customer_name,
+                    'phone_number' => $request->customer_phone,
+                    'email' => $request->customer_email,
+                    'country_code' => '+1', // Default, can be made configurable
+                    'is_guest' => true,
+                    'is_active' => true,
+                    'is_verified' => false,
+                    'wallet_amount' => 0,
+                ]);
+            } else {
+                // Customer exists - ensure it's synced to Firebase
+                if (!$customer->firebase_id) {
+                    // Generate Firebase ID if missing
+                    $firebaseId = 'user_' . Str::random(16);
+                    $customer->firebase_id = $firebaseId;
+                    $customer->save();
+                }
+                // Sync existing customer to Firebase to ensure it's there
+                // Removed dualWriteService - direct Eloquent // Sync immediately
+            }
+
+            // Calculate distance using Google Maps Distance Matrix API or Haversine
+            $distance = $this->calculateDistance(
+                $request->source_latitude,
+                $request->source_longitude,
+                $request->destination_latitude,
+                $request->destination_longitude
+            );
+
+            // Calculate duration (estimated, in minutes)
+            $duration = $this->estimateDuration($distance);
+
+            // Use Pricing Engine to calculate fare (include AC selection if applicable)
+            $fare = $this->calculateFareUsingPricingEngine(
+                $widget->tenant_id,
+                $request->zone_id,
+                $request->service_id,
+                $request->vehicle_type_id,
+                $distance,
+                $duration,
+                $request->is_ac_selected ?? false
+            );
+
+            // Apply coupon discount if provided
+            $couponDiscount = 0;
+            if ($request->has('coupon_code') && !empty($request->coupon_code)) {
+                // TODO: Implement coupon validation and discount calculation
+                // For now, we'll just store the coupon code
+            }
+
+            // Generate order_id if not provided
+            $orderId = 'ORD' . strtoupper(Str::random(8));
+            
+            // Prepare order data
+            $orderData = [
+                'tenant_id' => $widget->tenant_id,
+                'order_id' => $orderId,
+                'customer_id' => $customer->id,
+                'service_id' => $request->service_id,
+                'zone_id' => $request->zone_id,
+                'vehicle_type_id' => $request->vehicle_type_id,
+                'source_location_name' => $request->source_address,
+                'source_latitude' => $request->source_latitude,
+                'source_longitude' => $request->source_longitude,
+                'destination_location_name' => $request->destination_address,
+                'destination_latitude' => $request->destination_latitude,
+                'destination_longitude' => $request->destination_longitude,
+                'distance' => $distance,
+                'duration' => $duration,
+                'offer_rate' => $fare,
+                'final_rate' => $fare - $couponDiscount,
+                'payment_type' => $request->payment_type,
+                'payment_status' => false,
+                'status' => 'Ride Placed',
+                'otp' => Str::random(6),
+                'is_ac_selected' => $request->is_ac_selected ?? false,
+                'is_scheduled' => $request->is_scheduled ?? false,
+            ];
+
+            // Add scheduled time if provided
+            if ($request->has('scheduled_at') && !empty($request->scheduled_at)) {
+                $orderData['scheduled_at'] = $request->scheduled_at;
+            }
+
+            // Add someone else details if provided
+            if ($request->has('passenger_name') && !empty($request->passenger_name)) {
+                $orderData['some_one_else'] = json_encode([
+                    'full_name' => $request->passenger_name,
+                    'phone_number' => $request->passenger_phone ?? $request->customer_phone,
+                ]);
+            }
+
+            // Add coupon code if provided
+            if ($request->has('coupon_code') && !empty($request->coupon_code)) {
+                $orderData['coupon_code'] = $request->coupon_code;
+            }
+
+            // Create order using Firebase-first approach (like dispatch console)
+            // This writes to Firebase first, then MySQL
+            // If Firebase fails, still creates in MySQL and marks for retry
+            $order = Order::create($orderData);
+            
+            Log::info('Widget order created (Firebase-first)', [
+                'order_id' => $order->id,
+                'order_number' => $order->order_id,
+                'firebase_id' => $order->firebase_id,
+                'firebase_synced' => $order->firebase_synced_at !== null,
+            ]);
+
+            DB::commit();
+
+            // Send notifications if configured
+            if ($widget->send_booking_confirmation_email && $customer->email) {
+                $this->sendBookingConfirmationEmail($customer, $order, $widget);
+            }
+
+            if ($widget->send_booking_confirmation_sms && $customer->phone_number) {
+                $this->sendBookingConfirmationSMS($customer, $order, $widget);
+            }
+
+            // Track widget analytics
+            $this->trackWidgetAnalytics($widget, $order);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Booking created successfully',
+                'data' => [
+                    'order_id' => $order->id,
+                    'order_number' => $order->order_id ?? $order->id,
+                    'status' => $order->status,
+                    'fare' => $fare,
+                    'otp' => $order->otp,
+                ],
+            ], 201);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Error creating booking from widget', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+                'request_data' => $request->all(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to create booking',
+                'error' => config('app.debug') ? $e->getMessage() : 'An error occurred',
+            ], 500);
+        }
+    }
+
+    /**
+     * Calculate distance between two points (Haversine formula)
+     */
+    private function calculateDistance($lat1, $lon1, $lat2, $lon2)
+    {
+        $earthRadius = 6371; // Earth radius in kilometers
+
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLon = deg2rad($lon2 - $lon1);
+
+        $a = sin($dLat / 2) * sin($dLat / 2) +
+             cos(deg2rad($lat1)) * cos(deg2rad($lat2)) *
+             sin($dLon / 2) * sin($dLon / 2);
+
+        $c = 2 * atan2(sqrt($a), sqrt(1 - $a));
+        $distance = $earthRadius * $c;
+
+        return round($distance, 2);
+    }
+
+    /**
+     * Calculate fare using Pricing Engine
+     */
+    private function calculateFareUsingPricingEngine($tenantId, $zoneId, $serviceId, $vehicleTypeId, $distance, $duration, $isAcSelected = false)
+    {
+        try {
+            // Use the pricing engine service
+            $pricingController = app(\App\Http\Controllers\Api\MobilePricingController::class);
+            
+            $request = new Request([
+                'zone_id' => $zoneId,
+                'service_id' => $serviceId,
+                'vehicle_type_id' => $vehicleTypeId,
+                'distance' => $distance,
+                'duration' => $duration,
+                'waiting_time' => 0,
+                'is_ac_selected' => $isAcSelected,
+            ]);
+
+            // Set tenant_id in request if available
+            if ($tenantId) {
+                $request->merge(['tenant_id' => $tenantId]);
+            }
+
+            $response = $pricingController->getEstimate($request);
+            $responseData = json_decode($response->getContent(), true);
+
+            if ($responseData['success'] && isset($responseData['data']['final_fare'])) {
+                return $responseData['data']['final_fare'];
+            }
+
+            // Fallback to simple calculation if pricing engine fails
+            Log::warning('Pricing engine failed, using fallback calculation', [
+                'response' => $responseData,
+            ]);
+
+            return $this->calculateFareFallback($serviceId, $distance, $duration);
+
+        } catch (\Exception $e) {
+            Log::error('Error calculating fare using pricing engine', [
+                'error' => $e->getMessage(),
+            ]);
+
+            // Fallback to simple calculation
+            return $this->calculateFareFallback($serviceId, $distance, $duration);
+        }
+    }
+
+    /**
+     * Fallback fare calculation
+     */
+    private function calculateFareFallback($serviceId, $distance, $duration)
+    {
+        $service = Service::find($serviceId);
+        if (!$service) {
+            return 0;
+        }
+
+        $baseFare = $service->basic_fare ?? 0;
+        $perKm = $service->per_km_charge ?? 0;
+        $perMinute = $service->per_minute_charge ?? 0;
+
+        $fare = $baseFare + ($distance * $perKm) + (($duration / 60) * $perMinute);
+
+        return round($fare, 2);
+    }
+
+    /**
+     * Estimate duration based on distance
+     */
+    private function estimateDuration($distance)
+    {
+        // Average speed: 30 km/h in city
+        $averageSpeed = 30; // km/h
+        $durationHours = $distance / $averageSpeed;
+        return round($durationHours * 60); // Convert to minutes
+    }
+
+    /**
+     * Send booking confirmation email
+     */
+    private function sendBookingConfirmationEmail($customer, $order, $widget)
+    {
+        try {
+            // TODO: Implement email sending using Laravel Mail
+            // For now, just log
+            Log::info('Widget booking confirmation email would be sent', [
+                'customer_email' => $customer->email,
+                'order_id' => $order->id,
+                'widget_key' => $widget->widget_key,
+            ]);
+
+            // Example implementation:
+            // Mail::to($customer->email)->send(new BookingConfirmationMail($order, $widget));
+
+        } catch (\Exception $e) {
+            Log::error('Failed to send booking confirmation email', [
+                'error' => $e->getMessage(),
+                'customer_email' => $customer->email,
+            ]);
+        }
+    }
+
+    /**
+     * Send booking confirmation SMS
+     */
+    private function sendBookingConfirmationSMS($customer, $order, $widget)
+    {
+        try {
+            // TODO: Implement SMS sending
+            // For now, just log
+            Log::info('Widget booking confirmation SMS would be sent', [
+                'customer_phone' => $customer->phone_number,
+                'order_id' => $order->id,
+                'widget_key' => $widget->widget_key,
+            ]);
+
+            // Example implementation:
+            // SMS::send($customer->phone_number, "Your booking #{$order->id} has been confirmed!");
+
+        } catch (\Exception $e) {
+            Log::error('Failed to send booking confirmation SMS', [
+                'error' => $e->getMessage(),
+                'customer_phone' => $customer->phone_number,
+            ]);
+        }
+    }
+
+    /**
+     * Track widget analytics
+     */
+    private function trackWidgetAnalytics($widget, $order)
+    {
+        try {
+            // Track Google Analytics if configured
+            if ($widget->google_analytics_id) {
+                // Analytics would be tracked via JavaScript in the widget
+                // This is just for server-side tracking if needed
+                Log::info('Widget analytics event', [
+                    'widget_key' => $widget->widget_key,
+                    'order_id' => $order->id,
+                    'ga_id' => $widget->google_analytics_id,
+                ]);
+            }
+
+            // Track Facebook Pixel if configured
+            if ($widget->facebook_pixel_id) {
+                Log::info('Widget Facebook Pixel event', [
+                    'widget_key' => $widget->widget_key,
+                    'order_id' => $order->id,
+                    'pixel_id' => $widget->facebook_pixel_id,
+                ]);
+            }
+
+        } catch (\Exception $e) {
+            Log::error('Failed to track widget analytics', [
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+}

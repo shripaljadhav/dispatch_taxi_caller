@@ -11,6 +11,7 @@ import 'package:driver/ui/chat_screen/chat_screen.dart';
 import 'package:driver/utils/DarkThemeProvider.dart';
 import 'package:driver/services/api_repository.dart';
 import 'package:driver/services/api_service.dart';
+import 'package:driver/utils/profile_image_helper.dart';
 import 'package:driver/widget/firebase_pagination/src/firestore_pagination.dart';
 import 'package:driver/widget/firebase_pagination/src/models/view_type.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -70,13 +71,13 @@ class _InboxScreenState extends State<InboxScreen> {
                         final customer = await ApiRepository().getCustomer(inboxModel.customerId.toString());
                         final driver = await ApiRepository().getCurrentDriver();
 
-                        Get.to(ChatScreens(
+                        Get.to(() => ChatScreens(
                           driverId: driver!.id,
                           customerId: customer!.id,
                           customerName: customer.fullName,
-                          customerProfileImage: customer.profilePic,
+                          customerProfileImage: ProfileImageHelper.normalize(customer.profilePic),
                           driverName: driver.fullName,
-                          driverProfileImage: driver.profilePic,
+                          driverProfileImage: ProfileImageHelper.normalize(driver.profilePic),
                           orderId: inboxModel.orderId,
                           token: customer.fcmToken,
                         ));
@@ -102,25 +103,7 @@ class _InboxScreenState extends State<InboxScreen> {
                             padding: const EdgeInsets.symmetric(vertical: 5),
                             child: ListTile(
                               leading: ClipOval(
-                                child: CachedNetworkImage(
-                                    width: 40,
-                                    height: 40,
-                                    imageUrl: inboxModel.driverProfileImage.toString(),
-                                    imageBuilder: (context, imageProvider) => Container(
-                                          width: 40,
-                                          height: 40,
-                                          decoration: BoxDecoration(
-                                              image: DecorationImage(
-                                            image: imageProvider,
-                                            fit: BoxFit.cover,
-                                          )),
-                                        ),
-                                    errorWidget: (context, url, error) => ClipRRect(
-                                        borderRadius: BorderRadius.circular(5),
-                                        child: Image.network(
-                                          Constant.userPlaceHolder,
-                                          fit: BoxFit.cover,
-                                        ))),
+                                child: _buildProfileImage(inboxModel.driverProfileImage),
                               ),
                               title: Row(
                                 children: [
@@ -151,6 +134,62 @@ class _InboxScreenState extends State<InboxScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Build profile image widget with null handling
+  Widget _buildProfileImage(String? imageUrl) {
+    final url = imageUrl?.toString().trim();
+    if (url == null || url.isEmpty || url == 'null') {
+      return Image.network(
+        Constant.userPlaceHolder,
+        width: 40,
+        height: 40,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => Container(
+          width: 40,
+          height: 40,
+          color: Colors.grey[300],
+          child: const Icon(Icons.person, color: Colors.grey),
+        ),
+      );
+    }
+
+    return CachedNetworkImage(
+      width: 40,
+      height: 40,
+      imageUrl: url,
+      imageBuilder: (context, imageProvider) => Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          image: DecorationImage(
+            image: imageProvider,
+            fit: BoxFit.cover,
+          ),
+        ),
+      ),
+      placeholder: (context, url) => Container(
+        width: 40,
+        height: 40,
+        color: Colors.grey[300],
+        child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      ),
+      errorWidget: (context, url, error) => ClipRRect(
+        borderRadius: BorderRadius.circular(5),
+        child: Image.network(
+          Constant.userPlaceHolder,
+          width: 40,
+          height: 40,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) => Container(
+            width: 40,
+            height: 40,
+            color: Colors.grey[300],
+            child: const Icon(Icons.person, color: Colors.grey),
+          ),
+        ),
       ),
     );
   }

@@ -1,0 +1,1157 @@
+<?php
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+/*
+|--------------------------------------------------------------------------
+| API Routes
+|--------------------------------------------------------------------------
+|
+| Here is where you can register API routes for your application. These
+| routes are loaded by the RouteServiceProvider within a group which
+| is assigned the "api" middleware group. Enjoy building your API!
+|
+*/
+
+Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
+    return $request->user();
+});
+Route::get('/timezone', function () {
+    return response()->json([
+        'timezone' => config('app.timezone'),
+    ]);
+});
+
+// Public currency routes (no auth required)
+Route::get('/currencies/default', [App\Http\Controllers\Api\CurrencyController::class, 'default']);
+Route::get('/currencies/active', [App\Http\Controllers\Api\CurrencyController::class, 'active']);
+
+// Public mobile settings route (no auth required)
+Route::get('/mobile/settings', [App\Http\Controllers\Api\MobileSettingController::class, 'getSettings']);
+
+// Public mobile config route (no auth required)
+Route::get('/mobile/config', [App\Http\Controllers\Api\ComprehensiveController::class, 'getPublicConfigs']);
+
+// Authentication routes (public - no auth required)
+Route::prefix('auth')->group(function () {
+    Route::post('/login', [App\Http\Controllers\Api\AuthController::class, 'login']);
+    Route::post('/refresh', [App\Http\Controllers\Api\AuthController::class, 'refresh']);
+    Route::post('/logout', [App\Http\Controllers\Api\AuthController::class, 'logout']);
+    Route::middleware(['api.auth'])->get('/me', [App\Http\Controllers\Api\AuthController::class, 'me']);
+});
+
+// Admin authentication for API testing (public - no auth required)
+Route::post('/admin/auth/login', [App\Http\Controllers\Api\AdminAuthController::class, 'login']);
+
+// Public ride tracking (no auth required - for emergency contacts)
+Route::get('/track/{shareCode}', [App\Http\Controllers\Api\SafetyController::class, 'trackRide']);
+
+// Mobile API Routes (protected by API authentication)
+Route::middleware(['api.auth'])->prefix('mobile')->group(function () {
+    // Tenant endpoints (tenant auto-detected from user context)
+    Route::get('/tenant/branding', [App\Http\Controllers\Api\MobileTenantController::class, 'getBranding']);
+    Route::get('/tenant/features', [App\Http\Controllers\Api\MobileTenantController::class, 'getFeatures']);
+    
+    // Driver endpoints (driver auto-detected from user context)
+    Route::get('/driver/vehicle', [App\Http\Controllers\Api\MobileDriverController::class, 'getVehicle']);
+    Route::get('/driver/documents', [App\Http\Controllers\Api\MobileDriverController::class, 'getDriverDocuments']);
+    Route::post('/driver/documents', [App\Http\Controllers\Api\MobileDriverController::class, 'uploadDriverDocument']);
+    Route::get('/driver/documents/expiring', [App\Http\Controllers\Api\MobileDriverController::class, 'getExpiringDocuments']);
+    Route::get('/driver/earnings', [App\Http\Controllers\Api\MobileDriverController::class, 'getEarnings']);
+    Route::put('/driver/online-status', [App\Http\Controllers\Api\MobileDriverController::class, 'updateOnlineStatus']);
+    Route::put('/driver/location', [App\Http\Controllers\Api\MobileDriverController::class, 'updateLocation']);
+    Route::put('/driver/profile', [App\Http\Controllers\Api\MobileDriverController::class, 'updateProfile']);
+    Route::get('/driver/nearby-orders', [App\Http\Controllers\Api\MobileDriverController::class, 'getNearbyOrders']);
+    Route::post('/driver/orders/{id}/accept', [App\Http\Controllers\Api\MobileDriverController::class, 'acceptOrder']);
+    Route::post('/driver/orders/{id}/reject', [App\Http\Controllers\Api\MobileDriverController::class, 'rejectOrder']);
+    
+    // Real-time Location Streaming APIs (Gap 2.1)
+    Route::post('/driver/location/stream', [App\Http\Controllers\Api\LocationStreamingController::class, 'streamDriverLocation']);
+    Route::get('/driver/eta-to-pickup/{orderId}', [App\Http\Controllers\Api\LocationStreamingController::class, 'getETAToPickup']);
+    
+    // Geospatial APIs (MySQL-based, replaces GeoFlutterFire)
+    Route::get('/drivers/nearby', [App\Http\Controllers\Api\GeospatialController::class, 'getNearbyDrivers']);
+    Route::get('/driver/available-orders', [App\Http\Controllers\Api\GeospatialController::class, 'getNearbyOrders']);
+    
+    // Safety Features APIs (Driver)
+    Route::post('/driver/orders/{id}/check-route', [App\Http\Controllers\Api\SafetyController::class, 'checkRoute']);
+    
+    // Heat Map & Demand Analysis (Driver)
+    Route::get('/driver/heat-map', [App\Http\Controllers\Api\HeatMapController::class, 'getHeatMap']);
+    Route::get('/driver/hotspots', [App\Http\Controllers\Api\HeatMapController::class, 'getHotspots']);
+    Route::get('/driver/demand-history', [App\Http\Controllers\Api\HeatMapController::class, 'getDemandHistory']);
+    
+    // Driver Tiers & Rewards
+    Route::get('/driver/tier', [App\Http\Controllers\Api\TierController::class, 'getDriverTier']);
+    Route::get('/driver/leaderboard', [App\Http\Controllers\Api\TierController::class, 'getLeaderboard']);
+    Route::get('/driver/tiers', [App\Http\Controllers\Api\TierController::class, 'getAllTiers']);
+    Route::get('/driver/badges', [App\Http\Controllers\Api\TierController::class, 'getAllBadges']);
+    
+    // Driver Analytics
+    Route::get('/driver/analytics', [App\Http\Controllers\Api\AnalyticsController::class, 'getDriverAnalytics']);
+    
+    Route::put('/driver/vehicle-information', [App\Http\Controllers\Api\MobileDriverController::class, 'updateVehicleInformation']);
+    Route::get('/driver/performance', [App\Http\Controllers\Api\MobileDriverController::class, 'getPerformance']);
+    Route::get('/driver/analytics', [App\Http\Controllers\Api\MobileDriverController::class, 'getPersonalAnalytics']);
+    
+    // Driver preferences endpoints
+    Route::get('/driver/preferences', [App\Http\Controllers\Api\MobileDriverController::class, 'getPreferences']);
+    Route::post('/driver/preferences', [App\Http\Controllers\Api\MobileDriverController::class, 'savePreferences']);
+    
+    // Driver goals endpoints
+    Route::get('/driver/goals', [App\Http\Controllers\Api\MobileDriverController::class, 'getGoals']);
+    Route::post('/driver/goals', [App\Http\Controllers\Api\MobileDriverController::class, 'setGoals']);
+    
+    // Driver insights endpoints
+    Route::get('/driver/insights/peak-hours', [App\Http\Controllers\Api\MobileDriverController::class, 'getPeakHoursInsights']);
+    Route::get('/driver/demand-heatmap', [App\Http\Controllers\Api\MobileDriverController::class, 'getDemandHeatmap']);
+    
+    // Driver reports endpoints
+    Route::get('/driver/reports/tax', [App\Http\Controllers\Api\MobileDriverController::class, 'getTaxReport']);
+    
+    // Driver shift management endpoints
+    Route::prefix('driver/shift')->group(function () {
+        Route::post('/start', [App\Http\Controllers\Api\MobileDriverController::class, 'startShift']);
+        Route::post('/end', [App\Http\Controllers\Api\MobileDriverController::class, 'endShift']);
+        Route::get('/current', [App\Http\Controllers\Api\MobileDriverController::class, 'getCurrentShift']);
+        Route::get('/shifts', [App\Http\Controllers\Api\MobileDriverController::class, 'getShifts']);
+        Route::post('/break/start', [App\Http\Controllers\Api\MobileDriverController::class, 'startBreak']);
+        Route::post('/break/end', [App\Http\Controllers\Api\MobileDriverController::class, 'endBreak']);
+    });
+    
+    // Alias for driver shifts (without /shift prefix)
+    Route::get('/driver/shifts', [App\Http\Controllers\Api\MobileDriverController::class, 'getShifts']);
+    Route::post('/driver/shift/break/start', [App\Http\Controllers\Api\MobileDriverController::class, 'startBreak']);
+    Route::post('/driver/shift/break/end', [App\Http\Controllers\Api\MobileDriverController::class, 'endBreak']);
+    Route::get('/tariffs/calculate', [App\Http\Controllers\Api\PricingController::class, 'calculateTariff']);
+    
+    // Driver onboarding endpoints
+    Route::prefix('driver/onboarding')->group(function () {
+        Route::get('/status', [App\Http\Controllers\Api\MobileDriverController::class, 'getOnboardingStatus']);
+        Route::post('/complete', [App\Http\Controllers\Api\MobileDriverController::class, 'completeOnboarding']);
+    });
+    
+    // Driver SOS endpoints
+    Route::post('/driver/sos', [App\Http\Controllers\Api\MobileDriverController::class, 'createSos']);
+    
+    // Driver offline queue endpoints
+    Route::prefix('driver/offline')->group(function () {
+        Route::get('/queue', [App\Http\Controllers\Api\MobileDriverController::class, 'getOfflineQueue']);
+        Route::post('/sync', [App\Http\Controllers\Api\MobileDriverController::class, 'syncOfflineActions']);
+    });
+    
+    // Driver dispatch endpoints
+    Route::get('/driver/dispatch/orders', [App\Http\Controllers\Api\MobileDriverController::class, 'getDispatchOrders']);
+    Route::post('/driver/dispatch/orders/{id}/accept', [App\Http\Controllers\Api\MobileDriverController::class, 'acceptDispatchOrder']);
+    Route::post('/driver/dispatch/orders/{id}/reject', [App\Http\Controllers\Api\MobileDriverController::class, 'rejectDispatchOrder']);
+    Route::get('/driver/dispatch/chat', [App\Http\Controllers\Api\MobileDriverController::class, 'getDispatchChat']);
+    Route::post('/driver/dispatch/chat', [App\Http\Controllers\Api\MobileDriverController::class, 'sendDispatchChat']);
+    
+    // Driver subscription endpoints
+    Route::post('/driver/subscription', [App\Http\Controllers\Api\SubscriptionPlanController::class, 'storeDriverSubscription']);
+    
+    // Customer dispatch endpoints
+    Route::get('/customer/dispatch/status', [App\Http\Controllers\Api\MobileCustomerController::class, 'getDispatchStatus']);
+    Route::get('/customer/dispatch/updates', [App\Http\Controllers\Api\MobileCustomerController::class, 'getDispatchUpdates']);
+    Route::get('/customer/analytics', [App\Http\Controllers\Api\MobileCustomerController::class, 'getRideHistoryAnalytics']);
+    
+    // Customer profile endpoints
+    Route::get('/customer/profile', [App\Http\Controllers\Api\MobileCustomerController::class, 'getProfile']);
+    Route::put('/customer/profile', [App\Http\Controllers\Api\MobileCustomerController::class, 'updateProfile']);
+    Route::get('/customer/orders', [App\Http\Controllers\Api\MobileCustomerController::class, 'getOrders']);
+    Route::get('/customer/nearby-drivers', [App\Http\Controllers\Api\MobileCustomerController::class, 'getNearbyDrivers']);
+    
+    // Real-time Location Streaming APIs (Gap 2.1) 
+    Route::get('/customer/orders/{id}/driver-location', [App\Http\Controllers\Api\LocationStreamingController::class, 'getDriverLocation']);
+    
+    // Safety Features APIs (SOS, Ride Sharing, Route Deviation)
+    Route::post('/customer/orders/{id}/share', [App\Http\Controllers\Api\SafetyController::class, 'shareRide']);
+    
+    // Customer Analytics
+    Route::get('/customer/analytics', [App\Http\Controllers\Api\AnalyticsController::class, 'getCustomerAnalytics']);
+    
+    // Common Safety APIs (Customer & Driver)
+    Route::post('/safety/sos', [App\Http\Controllers\Api\SafetyController::class, 'triggerSOS']);
+    
+    // Dynamic Pricing APIs (Customer & Driver)
+    Route::get('/pricing/surge', [App\Http\Controllers\Api\PricingController::class, 'getSurgeMultiplier']);
+    Route::get('/pricing/zones', [App\Http\Controllers\Api\PricingController::class, 'getAllZoneSurge']);
+    
+    // Ride History (Customer & Driver)
+    Route::get('/rides/history', [App\Http\Controllers\Api\AnalyticsController::class, 'getRideHistory']);
+    
+    // Promo Codes (Customer)
+    Route::post('/promo-codes/validate', [App\Http\Controllers\Api\PromoCodeController::class, 'validatePromoCode']);
+    Route::get('/promo-codes/available', [App\Http\Controllers\Api\PromoCodeController::class, 'getAvailablePromoCodes']);
+    
+    // Coupon Validation (Customer)
+    Route::get('/validate-coupon', [App\Http\Controllers\Api\CouponController::class, 'validateCoupon']);
+    
+    // Referrals (Customer & Driver)
+    Route::get('/referrals/my-code', [App\Http\Controllers\Api\ReferralController::class, 'getMyReferralCode']);
+    Route::post('/referrals/apply', [App\Http\Controllers\Api\ReferralController::class, 'applyReferralCode']);
+    Route::get('/referrals/stats', [App\Http\Controllers\Api\ReferralController::class, 'getReferralStats']);
+    Route::post('/referrals/update-amount', [App\Http\Controllers\Api\ReferralController::class, 'updateReferralAmount']);
+    
+    // Wallet (Customer & Driver)
+    Route::get('/wallet/balance', [App\Http\Controllers\Api\WalletController::class, 'getBalance']);
+    Route::post('/wallet/topup', [App\Http\Controllers\Api\WalletController::class, 'requestTopup']);
+    Route::post('/wallet/withdrawal', [App\Http\Controllers\Api\WalletController::class, 'requestWithdrawal']);
+    Route::get('/wallet/transactions', [App\Http\Controllers\Api\WalletController::class, 'getTransactions']);
+    Route::put('/customer/wallet', [App\Http\Controllers\Api\WalletController::class, 'updateCustomerWallet']);
+    
+    // Multi-Stop Rides
+    Route::post('/orders/{id}/stops', [App\Http\Controllers\Api\MultiStopController::class, 'addStops']);
+    Route::get('/orders/{id}/stops', [App\Http\Controllers\Api\MultiStopController::class, 'getStops']);
+    Route::put('/stops/{id}/status', [App\Http\Controllers\Api\MultiStopController::class, 'updateStopStatus']);
+    
+    // Favorite Locations (Customer)
+    Route::post('/favorites', [App\Http\Controllers\Api\FavoriteLocationController::class, 'add']);
+    Route::get('/favorites', [App\Http\Controllers\Api\FavoriteLocationController::class, 'list']);
+    Route::delete('/favorites/{id}', [App\Http\Controllers\Api\FavoriteLocationController::class, 'delete']);
+    
+    // Lost & Found
+    Route::post('/lost-items/report', [App\Http\Controllers\Api\LostFoundController::class, 'report']);
+    Route::get('/lost-items', [App\Http\Controllers\Api\LostFoundController::class, 'list']);
+    Route::put('/lost-items/{itemId}/status', [App\Http\Controllers\Api\LostFoundController::class, 'updateStatus']);
+    
+    // Ride Packages (Customer)
+    Route::get('/packages', [App\Http\Controllers\Api\PackageController::class, 'getAvailable']);
+    Route::post('/packages/{id}/purchase', [App\Http\Controllers\Api\PackageController::class, 'purchase']);
+    Route::get('/my-packages', [App\Http\Controllers\Api\PackageController::class, 'getMyPackages']);
+    
+    // Split Payments
+    Route::post('/orders/{id}/split-payment', [App\Http\Controllers\Api\SplitPaymentController::class, 'create']);
+    Route::get('/split-payments/{id}', [App\Http\Controllers\Api\SplitPaymentController::class, 'get']);
+    Route::post('/split-payments/participants/{id}/pay', [App\Http\Controllers\Api\SplitPaymentController::class, 'pay']);
+    
+    // Chat (Order-based, MySQL + WebSocket)
+    Route::post('/orders/{orderId}/messages', [App\Http\Controllers\Api\ChatController::class, 'sendMessage']);
+    Route::get('/orders/{orderId}/messages', [App\Http\Controllers\Api\ChatController::class, 'getMessages']);
+    Route::put('/orders/{orderId}/messages/{messageId}/read', [App\Http\Controllers\Api\ChatController::class, 'markAsRead']);
+    Route::put('/orders/{orderId}/messages/read-all', [App\Http\Controllers\Api\ChatController::class, 'markAllAsRead']);
+    Route::get('/orders/{orderId}/messages/unread-count', [App\Http\Controllers\Api\ChatController::class, 'getUnreadCount']);
+    
+    // Driver Documents (Driver)
+    Route::post('/driver/documents', [App\Http\Controllers\Api\DriverDocumentController::class, 'upload']);
+    Route::get('/driver/documents', [App\Http\Controllers\Api\DriverDocumentController::class, 'list']);
+    
+    // Vehicle Inspections (Driver)
+    Route::post('/vehicles/{id}/inspections', [App\Http\Controllers\Api\VehicleInspectionController::class, 'create']);
+    Route::get('/vehicles/{id}/inspections', [App\Http\Controllers\Api\VehicleInspectionController::class, 'list']);
+    
+    // Notification Preferences
+    Route::get('/notification-preferences', [App\Http\Controllers\Api\NotificationPreferenceController::class, 'get']);
+    Route::put('/notification-preferences', [App\Http\Controllers\Api\NotificationPreferenceController::class, 'update']);
+    
+    // Ratings & Reviews
+    Route::post('/orders/{id}/rating', [App\Http\Controllers\Api\RatingReviewController::class, 'submit']);
+    Route::get('/users/{id}/ratings', [App\Http\Controllers\Api\RatingReviewController::class, 'getUserRatings']);
+    
+    // Payment Methods
+    Route::post('/payment-methods', [App\Http\Controllers\Api\PaymentMethodController::class, 'add']);
+    Route::get('/payment-methods', [App\Http\Controllers\Api\PaymentMethodController::class, 'list']);
+    Route::delete('/payment-methods/{id}', [App\Http\Controllers\Api\PaymentMethodController::class, 'delete']);
+    
+    // Support Tickets
+    Route::post('/support/tickets', [App\Http\Controllers\Api\SupportTicketController::class, 'create']);
+    Route::get('/support/tickets', [App\Http\Controllers\Api\SupportTicketController::class, 'list']);
+    Route::post('/support/tickets/{ticketId}/messages', [App\Http\Controllers\Api\SupportTicketController::class, 'addMessage']);
+    
+    // Loyalty Points
+    Route::get('/loyalty/balance', [App\Http\Controllers\Api\LoyaltyController::class, 'getBalance']);
+    Route::get('/loyalty/transactions', [App\Http\Controllers\Api\LoyaltyController::class, 'getTransactions']);
+    Route::post('/loyalty/redeem', [App\Http\Controllers\Api\LoyaltyController::class, 'redeem']);
+    
+    // Emergency Contacts
+    Route::post('/emergency-contacts', [App\Http\Controllers\Api\EmergencyContactController::class, 'add']);
+    Route::get('/emergency-contacts', [App\Http\Controllers\Api\EmergencyContactController::class, 'list']);
+    Route::delete('/emergency-contacts/{id}', [App\Http\Controllers\Api\EmergencyContactController::class, 'delete']);
+    
+    // Driver Shift Management (Gap: Driver Features - Shift Scheduler)
+    Route::post('/driver/shifts/schedule', [App\Http\Controllers\Api\DriverFeaturesController::class, 'setShiftSchedule']);
+    Route::get('/driver/shifts/schedule', [App\Http\Controllers\Api\DriverFeaturesController::class, 'getShiftSchedule']);
+    Route::post('/driver/shifts/start', [App\Http\Controllers\Api\DriverFeaturesController::class, 'startShift']);
+    Route::post('/driver/shifts/end', [App\Http\Controllers\Api\DriverFeaturesController::class, 'endShift']);
+    Route::get('/driver/shifts/active', [App\Http\Controllers\Api\DriverFeaturesController::class, 'getActiveShift']);
+    Route::get('/driver/shifts/history', [App\Http\Controllers\Api\DriverFeaturesController::class, 'getShiftHistory']);
+    Route::get('/driver/shifts/analytics', [App\Http\Controllers\Api\DriverFeaturesController::class, 'getShiftAnalytics']);
+    
+    // Driver Preferred Areas (Gap: Driver Features - Preferred Areas)
+    Route::post('/driver/preferred-areas', [App\Http\Controllers\Api\DriverFeaturesController::class, 'addPreferredArea']);
+    Route::put('/driver/preferred-areas/{areaId}', [App\Http\Controllers\Api\DriverFeaturesController::class, 'updatePreferredArea']);
+    Route::delete('/driver/preferred-areas/{areaId}', [App\Http\Controllers\Api\DriverFeaturesController::class, 'deletePreferredArea']);
+    Route::get('/driver/preferred-areas', [App\Http\Controllers\Api\DriverFeaturesController::class, 'getPreferredAreas']);
+    Route::post('/driver/preferred-areas/check', [App\Http\Controllers\Api\DriverFeaturesController::class, 'checkPreferredArea']);
+    Route::get('/driver/preferred-areas/stats', [App\Http\Controllers\Api\DriverFeaturesController::class, 'getPreferredAreaStats']);
+    
+    // Final 10 Features (38-47)
+    Route::get('/trips/advanced-filter', [App\Http\Controllers\Api\ComprehensiveController::class, 'getTripsAdvanced']);
+    Route::get('/driver/earnings/breakdown', [App\Http\Controllers\Api\ComprehensiveController::class, 'getEarningsBreakdown']);
+    Route::get('/preferences', [App\Http\Controllers\Api\ComprehensiveController::class, 'getPreferences']);
+    Route::put('/preferences', [App\Http\Controllers\Api\ComprehensiveController::class, 'updatePreferences']);
+    Route::post('/orders/{id}/instructions', [App\Http\Controllers\Api\ComprehensiveController::class, 'addInstructions']);
+    Route::get('/service-zones', [App\Http\Controllers\Api\ComprehensiveController::class, 'getServiceZones']);
+    Route::post('/fare-estimate', [App\Http\Controllers\Api\ComprehensiveController::class, 'getFareEstimate']);
+    Route::get('/driver/performance', [App\Http\Controllers\Api\ComprehensiveController::class, 'getDriverPerformance']);
+    // Route::get('/config', [App\Http\Controllers\Api\ComprehensiveController::class, 'getPublicConfigs']); // Moved to public routes above
+    Route::get('/app-settings', [App\Http\Controllers\Api\ComprehensiveController::class, 'getAppSettings']);
+    
+    // Customer order endpoints
+    Route::post('/orders', [App\Http\Controllers\Api\OrderController::class, 'store']);
+    Route::get('/orders/search', [App\Http\Controllers\Api\MobileCustomerController::class, 'searchOrders']);
+    Route::get('/orders/{id}/wait-time', [App\Http\Controllers\Api\MobileCustomerController::class, 'getWaitTime']);
+    Route::get('/orders/{id}/cancellation-penalty', [App\Http\Controllers\Api\MobileCustomerController::class, 'getCancellationPenalty']);
+    Route::get('/orders/recent-destinations', [App\Http\Controllers\Api\MobileCustomerController::class, 'getRecentDestinations']);
+    Route::post('/orders/{id}/verify-otp', [App\Http\Controllers\Api\MobileCustomerController::class, 'verifyRideOtp']);
+    Route::post('/orders/{id}/tip', [App\Http\Controllers\Api\MobileCustomerController::class, 'addTip']);
+    Route::post('/orders/{id}/review', [App\Http\Controllers\Api\MobileCustomerController::class, 'submitReview']);
+    Route::get('/orders/{id}/review', [App\Http\Controllers\Api\MobileCustomerController::class, 'getReview']);
+    
+    // Customer ride endpoints
+    Route::post('/rides/schedule', [App\Http\Controllers\Api\MobileCustomerController::class, 'scheduleRide']);
+    Route::get('/rides/scheduled', [App\Http\Controllers\Api\MobileCustomerController::class, 'getScheduledRides']);
+    Route::post('/rides/{id}/stops', [App\Http\Controllers\Api\MobileCustomerController::class, 'addStops']);
+    Route::post('/rides/share', [App\Http\Controllers\Api\MobileCustomerController::class, 'shareRide']);
+    Route::post('/rides/{id}/cancel', [App\Http\Controllers\Api\MobileCustomerController::class, 'cancelRide']);
+    Route::get('/rides/{id}/receipt', [App\Http\Controllers\Api\MobileCustomerController::class, 'getReceipt']);
+    
+    // Emergency contacts
+    Route::prefix('emergency-contacts')->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\MobileCustomerController::class, 'getEmergencyContacts']);
+        Route::post('/', [App\Http\Controllers\Api\MobileCustomerController::class, 'createEmergencyContact']);
+        Route::put('/{id}', [App\Http\Controllers\Api\MobileCustomerController::class, 'updateEmergencyContact']);
+        Route::delete('/{id}', [App\Http\Controllers\Api\MobileCustomerController::class, 'deleteEmergencyContact']);
+    });
+    
+    // Security settings
+    Route::put('/settings/2fa', [App\Http\Controllers\Api\MobileCustomerController::class, 'update2FASettings']);
+    
+    // Favorite locations
+    Route::prefix('favorites')->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\MobileFavoriteController::class, 'index']);
+        Route::post('/', [App\Http\Controllers\Api\MobileFavoriteController::class, 'store']);
+        Route::put('/{id}', [App\Http\Controllers\Api\MobileFavoriteController::class, 'update']);
+        Route::delete('/{id}', [App\Http\Controllers\Api\MobileFavoriteController::class, 'destroy']);
+    });
+    
+    // Fare estimation
+    Route::prefix('fare')->group(function () {
+        Route::post('/estimate', [App\Http\Controllers\Api\MobileFareController::class, 'estimate']);
+        Route::get('/breakdown', [App\Http\Controllers\Api\MobileFareController::class, 'getBreakdown']);
+    });
+    
+    // Social login (no auth required for this endpoint)
+    Route::post('/auth/social', [App\Http\Controllers\Api\AuthController::class, 'socialLogin']);
+    
+    // Payment endpoints
+    Route::prefix('payments')->group(function () {
+        Route::post('/upi', [App\Http\Controllers\Api\MobilePaymentController::class, 'processUPI']);
+        Route::post('/upi/verify', [App\Http\Controllers\Api\MobilePaymentController::class, 'verifyUPI']);
+        Route::get('/methods', [App\Http\Controllers\Api\MobilePaymentController::class, 'getPaymentMethods']);
+        Route::post('/methods', [App\Http\Controllers\Api\MobilePaymentController::class, 'savePaymentMethod']);
+        Route::delete('/methods/{id}', [App\Http\Controllers\Api\MobilePaymentController::class, 'deletePaymentMethod']);
+    });
+    
+    // Invoice endpoints
+    Route::prefix('invoices')->group(function () {
+        Route::get('/order/{orderId}', [App\Http\Controllers\Api\MobileInvoiceController::class, 'getInvoiceByOrder']);
+        Route::get('/{id}', [App\Http\Controllers\Api\MobileInvoiceController::class, 'getInvoice']);
+        Route::get('/{id}/download', [App\Http\Controllers\Api\MobileInvoiceController::class, 'downloadInvoice']);
+    });
+    
+    // Wallet endpoints
+    Route::prefix('wallet')->group(function () {
+        Route::get('/auto-recharge', [App\Http\Controllers\Api\MobileCustomerController::class, 'getAutoRechargeSettings']);
+        Route::post('/auto-recharge', [App\Http\Controllers\Api\MobileCustomerController::class, 'setAutoRechargeSettings']);
+    });
+    
+    // Settings endpoints
+    Route::get('/settings/sync', [App\Http\Controllers\Api\MobileSettingController::class, 'sync']);
+    Route::get('/settings/features', [App\Http\Controllers\Api\MobileSettingController::class, 'getFeatures']);
+    Route::get('/settings/feature/{key}', [App\Http\Controllers\Api\MobileSettingController::class, 'checkFeature']);
+    Route::get('/settings/payment', [App\Http\Controllers\Api\MobileSettingController::class, 'getPaymentConfig']);
+    
+    // Map endpoints (mobile)
+    Route::prefix('maps')->group(function () {
+        Route::get('/offline', [App\Http\Controllers\Api\MobileMapController::class, 'getOfflineMaps']);
+        Route::post('/offline/download', [App\Http\Controllers\Api\MobileMapController::class, 'downloadOfflineMap']);
+        Route::get('/routes/alternatives', [App\Http\Controllers\Api\MobileMapController::class, 'getAlternativeRoutes']);
+        Route::get('/traffic', [App\Http\Controllers\Api\MobileMapController::class, 'getTrafficInfo']);
+    });
+    
+    // Notification endpoints
+    Route::prefix('notifications')->group(function () {
+        Route::get('/preferences', [App\Http\Controllers\Api\MobileNotificationController::class, 'getPreferences']);
+        Route::put('/preferences', [App\Http\Controllers\Api\MobileNotificationController::class, 'updatePreferences']);
+        Route::get('/', [App\Http\Controllers\Api\MobileNotificationController::class, 'index']);
+        Route::get('/history', [App\Http\Controllers\Api\MobileNotificationController::class, 'getHistory']);
+        Route::put('/{id}/read', [App\Http\Controllers\Api\MobileNotificationController::class, 'markAsRead']);
+        Route::post('/mark-all-read', [App\Http\Controllers\Api\MobileNotificationController::class, 'markAllAsRead']);
+        
+        // WhatsApp-specific endpoints
+        Route::post('/whatsapp/test', [App\Http\Controllers\Api\NotificationController::class, 'testWhatsApp']);
+        Route::post('/whatsapp/send', [App\Http\Controllers\Api\NotificationController::class, 'sendWhatsApp']);
+    });
+    
+    // Tariff calculation for mobile apps
+    Route::get('/tariffs/calculate', [App\Http\Controllers\Api\TariffController::class, 'calculate']);
+    
+    // Pricing endpoints for mobile apps (surge and breakdown still require auth)
+    Route::prefix('pricing')->group(function () {
+        Route::get('/surge', [App\Http\Controllers\Api\MobilePricingController::class, 'getSurgePricing']);
+        Route::get('/breakdown', [App\Http\Controllers\Api\MobilePricingController::class, 'getBreakdown']);
+    });
+    
+    // Corporate endpoints (customer auto-detected from user context)
+    Route::prefix('corporate')->group(function () {
+        Route::get('/check', [App\Http\Controllers\Api\MobileCorporateController::class, 'checkCorporateAccess']);
+        Route::get('/departments', [App\Http\Controllers\Api\MobileCorporateController::class, 'getDepartments']);
+        Route::get('/bookings', [App\Http\Controllers\Api\MobileCorporateController::class, 'getBookings']);
+        Route::post('/bookings', [App\Http\Controllers\Api\MobileCorporateController::class, 'createBooking']);
+        Route::get('/bookings/{id}/approval', [App\Http\Controllers\Api\MobileCorporateController::class, 'getApprovalStatus']);
+    });
+    
+    // Security endpoints
+    Route::prefix('auth/two-factor')->group(function () {
+        Route::post('/enable', [App\Http\Controllers\Api\MobileSecurityController::class, 'enable2FA']);
+        Route::post('/verify', [App\Http\Controllers\Api\MobileSecurityController::class, 'verify2FA']);
+        Route::post('/disable', [App\Http\Controllers\Api\MobileSecurityController::class, 'disable2FA']);
+    });
+    
+    Route::prefix('security')->group(function () {
+        Route::get('/settings', [App\Http\Controllers\Api\MobileSecurityController::class, 'getSettings']);
+        Route::put('/settings', [App\Http\Controllers\Api\MobileSecurityController::class, 'updateSettings']);
+    });
+    
+    Route::prefix('sessions')->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\MobileSecurityController::class, 'getSessions']);
+        Route::delete('/{id}', [App\Http\Controllers\Api\MobileSecurityController::class, 'revokeSession']);
+    });
+});
+
+// Public API Routes (for widget and public access)
+// GET /services supports both authenticated (web session) and public access
+Route::get('/services', [App\Http\Controllers\Api\ServiceController::class, 'index']);
+Route::get('/services/{id}', [App\Http\Controllers\Api\ServiceController::class, 'show']);
+// POST/PUT/DELETE require authentication
+Route::middleware(['web', 'auth'])->group(function () {
+    Route::post('/services', [App\Http\Controllers\Api\ServiceController::class, 'store']);
+    Route::put('/services/{id}', [App\Http\Controllers\Api\ServiceController::class, 'update']);
+    Route::delete('/services/{id}', [App\Http\Controllers\Api\ServiceController::class, 'destroy']);
+});
+Route::get('/zones', [App\Http\Controllers\Api\ZoneController::class, 'index']);
+Route::post('/zones', [App\Http\Controllers\Api\ZoneController::class, 'store']);
+Route::get('/zones/{id}', [App\Http\Controllers\Api\ZoneController::class, 'show']);
+Route::put('/zones/{id}', [App\Http\Controllers\Api\ZoneController::class, 'update']);
+Route::delete('/zones/{id}', [App\Http\Controllers\Api\ZoneController::class, 'destroy']);
+Route::get('/vehicle-types', [App\Http\Controllers\Api\VehicleTypeController::class, 'index']);
+Route::get('/vehicle-types/{id}', [App\Http\Controllers\Api\VehicleTypeController::class, 'show']); // Public - accepts both ID and firebase_id
+Route::get('/currencies', [App\Http\Controllers\Api\CurrencyController::class, 'index']);
+Route::get('/airports', [App\Http\Controllers\Api\AirportController::class, 'index']);
+Route::get('/airports/{id}', [App\Http\Controllers\Api\AirportController::class, 'show']);
+Route::post('/airports', [App\Http\Controllers\Api\AirportController::class, 'store']);
+Route::put('/airports/{id}', [App\Http\Controllers\Api\AirportController::class, 'update']);
+Route::delete('/airports/{id}', [App\Http\Controllers\Api\AirportController::class, 'destroy']);
+Route::get('/banners', [App\Http\Controllers\Api\BannerController::class, 'index']);
+Route::get('/banners/{id}', [App\Http\Controllers\Api\BannerController::class, 'show']);
+Route::get('/faqs', [App\Http\Controllers\Api\FaqController::class, 'index']);
+Route::get('/faqs/{id}', [App\Http\Controllers\Api\FaqController::class, 'show']);
+Route::get('/on-boarding', [App\Http\Controllers\Api\OnBoardController::class, 'index']);
+Route::get('/on-boarding/{id}', [App\Http\Controllers\Api\OnBoardController::class, 'show']);
+Route::get('/cms-pages', [App\Http\Controllers\Api\CmsPageController::class, 'index']);
+Route::get('/cms-pages/{id}', [App\Http\Controllers\Api\CmsPageController::class, 'show']);
+Route::get('/languages', [App\Http\Controllers\Api\LanguageController::class, 'index']);
+Route::get('/languages/{id}', [App\Http\Controllers\Api\LanguageController::class, 'show']);
+Route::middleware(['web', 'auth'])->group(function () {
+    Route::post('/languages', [App\Http\Controllers\Api\LanguageController::class, 'store']);
+    Route::put('/languages/{id}', [App\Http\Controllers\Api\LanguageController::class, 'update']);
+    Route::delete('/languages/{id}', [App\Http\Controllers\Api\LanguageController::class, 'destroy']);
+});
+Route::get('/taxes', [App\Http\Controllers\Api\TaxController::class, 'index']);
+Route::get('/coupons', [App\Http\Controllers\Api\CouponController::class, 'index']);
+Route::get('/intercity-services', [App\Http\Controllers\Api\IntercityServiceController::class, 'index']);
+Route::get('/intercity-services/{id}', [App\Http\Controllers\Api\IntercityServiceController::class, 'show']);
+Route::get('/sos', [App\Http\Controllers\Api\SosController::class, 'index']);
+Route::get('/sos/{id}', [App\Http\Controllers\Api\SosController::class, 'show']);
+Route::get('/payout-requests', [App\Http\Controllers\Api\PayoutRequestController::class, 'index']);
+Route::get('/payout-requests/{id}', [App\Http\Controllers\Api\PayoutRequestController::class, 'show']);
+Route::get('/reviews', [App\Http\Controllers\Api\ReviewController::class, 'index']);
+Route::get('/reviews/{id}', [App\Http\Controllers\Api\ReviewController::class, 'show']);
+Route::get('/parking-orders', [App\Http\Controllers\Api\ParkingOrderController::class, 'index']);
+Route::get('/parking-orders/{id}', [App\Http\Controllers\Api\ParkingOrderController::class, 'show']);
+Route::get('/mobile/pricing/estimate', [App\Http\Controllers\Api\MobilePricingController::class, 'getEstimate']);
+
+// WebSocket Configuration (public - no auth required)
+Route::get('/settings/websocket', [App\Http\Controllers\Api\WebSocketConfigController::class, 'getConfig']);
+
+// API Testing endpoints (public for Swagger testing)
+Route::get('/get-all-routes', [App\Http\Controllers\Api\GetAllRoutesController::class, 'getAllRoutes']);
+Route::post('/test-all-apis', [App\Http\Controllers\Api\TestAllApisController::class, 'testAllApis']);
+
+// Advanced Analytics (protected)
+Route::middleware(['api.auth'])->prefix('analytics')->group(function () {
+    Route::get('/demand-heatmap', [App\Http\Controllers\Api\AdvancedAnalyticsController::class, 'getDemandHeatmap']);
+    Route::get('/predictive', [App\Http\Controllers\Api\AdvancedAnalyticsController::class, 'getPredictiveAnalytics']);
+    Route::get('/revenue-forecast', [App\Http\Controllers\Api\AdvancedAnalyticsController::class, 'getRevenueForecast']);
+    Route::get('/driver-performance-trends', [App\Http\Controllers\Api\AdvancedAnalyticsController::class, 'getDriverPerformanceTrends']);
+});
+
+// Documents (GET routes are public for admin panel, POST/PUT/DELETE require auth)
+Route::get('/documents', [App\Http\Controllers\Api\DocumentController::class, 'index']);
+Route::get('/documents/{id}', [App\Http\Controllers\Api\DocumentController::class, 'show']);
+
+// Driver Rules (GET routes are public for admin panel, POST/PUT/DELETE require auth)
+Route::get('/driver-rules', [App\Http\Controllers\Api\DriverRuleController::class, 'index']);
+Route::get('/driver-rules/{id}', [App\Http\Controllers\Api\DriverRuleController::class, 'show']);
+
+// API Routes for Admin Panel (protected by API authentication)
+// Note: api.auth middleware supports both web session and JWT token authentication
+// Use 'web' middleware to enable session support for admin panel AJAX calls
+Route::middleware(['web', 'auth'])->group(function () {
+    // Dashboard Stats
+    Route::get('/dashboard/stats', [App\Http\Controllers\Api\DashboardStatsController::class, 'getStats']);
+    
+    // Orders (for user/driver views)
+    Route::get('/orders', [App\Http\Controllers\Api\OrderController::class, 'index']);
+    Route::post('/orders', [App\Http\Controllers\Api\OrderController::class, 'store']);
+    Route::get('/orders/{id}', [App\Http\Controllers\Api\OrderController::class, 'show']);
+    Route::delete('/orders/{id}', [App\Http\Controllers\Api\OrderController::class, 'destroy']);
+    
+    // Intercity Orders
+    Route::post('/intercity-orders', [App\Http\Controllers\Api\OrderController::class, 'intercityStore']);
+    Route::get('/intercity-orders', [App\Http\Controllers\Api\OrderController::class, 'intercityIndex']);
+    Route::get('/intercity-orders/{id}', [App\Http\Controllers\Api\OrderController::class, 'intercityShow']);
+    Route::delete('/intercity-orders/{id}', [App\Http\Controllers\Api\OrderController::class, 'intercityDestroy']);
+    
+    // Wallet Transactions
+    Route::get('/wallet-transactions', [App\Http\Controllers\Api\WalletTransactionController::class, 'index']);
+    Route::post('/wallet-transactions', [App\Http\Controllers\Api\WalletTransactionController::class, 'store']);
+    Route::get('/wallet-transactions/{id}', [App\Http\Controllers\Api\WalletTransactionController::class, 'show']);
+    Route::put('/wallet-transactions/{id}', [App\Http\Controllers\Api\WalletTransactionController::class, 'update']);
+    Route::delete('/wallet-transactions/{id}', [App\Http\Controllers\Api\WalletTransactionController::class, 'destroy']);
+    
+    // Subscription Plans
+    Route::get('/subscription-plans', [App\Http\Controllers\Api\SubscriptionPlanController::class, 'index']);
+    Route::post('/subscription-plans', [App\Http\Controllers\Api\SubscriptionPlanController::class, 'store']);
+    Route::get('/subscription-plans/{id}', [App\Http\Controllers\Api\SubscriptionPlanController::class, 'show']);
+    Route::put('/subscription-plans/{id}', [App\Http\Controllers\Api\SubscriptionPlanController::class, 'update']);
+    Route::delete('/subscription-plans/{id}', [App\Http\Controllers\Api\SubscriptionPlanController::class, 'destroy']);
+    Route::get('/subscription-plans/{id}/subscribers', [App\Http\Controllers\Api\SubscriptionPlanController::class, 'getSubscribers']);
+    Route::get('/subscription-plans/{id}/earnings', [App\Http\Controllers\Api\SubscriptionPlanController::class, 'getEarnings']);
+    
+    // Subscription History
+    Route::get('/subscription-history', [App\Http\Controllers\Api\SubscriptionPlanController::class, 'history']);
+    Route::post('/subscription-history', [App\Http\Controllers\Api\SubscriptionPlanController::class, 'storeHistory']);
+    Route::delete('/subscription-history/{id}', [App\Http\Controllers\Api\SubscriptionPlanController::class, 'destroyHistory']);
+    
+    // File Uploads
+    Route::post('/upload/image', [App\Http\Controllers\Api\UploadController::class, 'uploadImage']);
+    Route::post('/upload/image-base64', [App\Http\Controllers\Api\UploadController::class, 'uploadImageBase64']);
+    Route::post('/upload/json', [App\Http\Controllers\Api\UploadController::class, 'uploadJson']);
+    Route::delete('/upload/image', [App\Http\Controllers\Api\UploadController::class, 'deleteImage']);
+    
+    // Driver Subscriptions (create/update driver subscription) - Admin panel only
+    // Note: Mobile app uses /mobile/driver/subscription endpoint
+    Route::post('/driver-subscriptions', [App\Http\Controllers\Api\SubscriptionPlanController::class, 'storeDriverSubscription']);
+    
+    // Customers
+    Route::get('/customers', [App\Http\Controllers\Api\CustomerController::class, 'index']);
+    Route::post('/customers', [App\Http\Controllers\Api\CustomerController::class, 'store']);
+    Route::get('/customers/{id}', [App\Http\Controllers\Api\CustomerController::class, 'show']);
+    Route::put('/customers/{id}', [App\Http\Controllers\Api\CustomerController::class, 'update']);
+    Route::delete('/customers/{id}', [App\Http\Controllers\Api\CustomerController::class, 'destroy']);
+    Route::get('/customers/{id}/favorites', [App\Http\Controllers\Api\CustomerController::class, 'getFavorites']);
+    Route::get('/customers/{id}/scheduled', [App\Http\Controllers\Api\CustomerController::class, 'getScheduledRides']);
+    
+    // Drivers
+    Route::get('/drivers', [App\Http\Controllers\Api\DriverController::class, 'index']);
+    Route::post('/drivers', [App\Http\Controllers\Api\DriverController::class, 'store']);
+    Route::get('/drivers/{id}', [App\Http\Controllers\Api\DriverController::class, 'show']);
+    Route::put('/drivers/{id}', [App\Http\Controllers\Api\DriverController::class, 'update']);
+    Route::delete('/drivers/{id}', [App\Http\Controllers\Api\DriverController::class, 'destroy']);
+    Route::put('/drivers/{id}/location', [App\Http\Controllers\Api\DriverController::class, 'updateLocation']);
+    Route::put('/drivers/{id}/subscription-limit', [App\Http\Controllers\Api\DriverController::class, 'updateSubscriptionLimit']);
+    Route::get('/drivers/{id}/performance', [App\Http\Controllers\Api\DriverController::class, 'getPerformance']);
+    Route::get('/drivers/{id}/shifts', [App\Http\Controllers\Api\DriverController::class, 'getShifts']);
+    Route::get('/drivers/{id}/onboarding', [App\Http\Controllers\Api\DriverController::class, 'getOnboardingStatus']);
+    Route::get('/drivers/{id}/documents', [App\Http\Controllers\Api\DriverController::class, 'getDriverDocuments']);
+    Route::post('/drivers/{id}/documents', [App\Http\Controllers\Api\DriverController::class, 'addDriverDocument']);
+    Route::put('/drivers/{id}/documents/{docId}', [App\Http\Controllers\Api\DriverController::class, 'updateDriverDocument']);
+    
+    // Intercity Services (POST, PUT, DELETE require auth)
+    Route::post('/intercity-services', [App\Http\Controllers\Api\IntercityServiceController::class, 'store']);
+    Route::put('/intercity-services/{id}', [App\Http\Controllers\Api\IntercityServiceController::class, 'update']);
+    Route::delete('/intercity-services/{id}', [App\Http\Controllers\Api\IntercityServiceController::class, 'destroy']);
+    
+    // SOS Management
+    Route::put('/sos/{id}', [App\Http\Controllers\Api\SosController::class, 'update']);
+    Route::delete('/sos/{id}', [App\Http\Controllers\Api\SosController::class, 'destroy']);
+    
+    // Freight Vehicles
+    Route::get('/freight-vehicles', [App\Http\Controllers\Api\FreightVehicleController::class, 'index']);
+    Route::get('/freight-vehicles/{id}', [App\Http\Controllers\Api\FreightVehicleController::class, 'show']);
+    Route::post('/freight-vehicles', [App\Http\Controllers\Api\FreightVehicleController::class, 'store']);
+    Route::put('/freight-vehicles/{id}', [App\Http\Controllers\Api\FreightVehicleController::class, 'update']);
+    Route::delete('/freight-vehicles/{id}', [App\Http\Controllers\Api\FreightVehicleController::class, 'destroy']);
+    
+    // Payout Requests Management
+    Route::put('/payout-requests/{id}', [App\Http\Controllers\Api\PayoutRequestController::class, 'update']);
+    
+    // Vehicles (moved to tenant.api.auth group for better session support)
+    
+    // Documents (POST, PUT, DELETE require auth)
+    Route::post('/documents', [App\Http\Controllers\Api\DocumentController::class, 'store']);
+    Route::put('/documents/{id}', [App\Http\Controllers\Api\DocumentController::class, 'update']);
+    Route::delete('/documents/{id}', [App\Http\Controllers\Api\DocumentController::class, 'destroy']);
+    
+    // Driver Rules (POST, PUT, DELETE require auth)
+    Route::post('/driver-rules', [App\Http\Controllers\Api\DriverRuleController::class, 'store']);
+    Route::put('/driver-rules/{id}', [App\Http\Controllers\Api\DriverRuleController::class, 'update']);
+    Route::delete('/driver-rules/{id}', [App\Http\Controllers\Api\DriverRuleController::class, 'destroy']);
+    
+    // Banners (POST, PUT, DELETE require auth)
+    Route::post('/banners', [App\Http\Controllers\Api\BannerController::class, 'store']);
+    Route::put('/banners/{id}', [App\Http\Controllers\Api\BannerController::class, 'update']);
+    Route::delete('/banners/{id}', [App\Http\Controllers\Api\BannerController::class, 'destroy']);
+    
+    // CMS Pages (POST, PUT, DELETE require auth)
+    Route::post('/cms-pages', [App\Http\Controllers\Api\CmsPageController::class, 'store']);
+    Route::put('/cms-pages/{id}', [App\Http\Controllers\Api\CmsPageController::class, 'update']);
+    Route::delete('/cms-pages/{id}', [App\Http\Controllers\Api\CmsPageController::class, 'destroy']);
+    
+    // FAQs (POST, PUT, DELETE require auth)
+    Route::post('/faqs', [App\Http\Controllers\Api\FaqController::class, 'store']);
+    Route::put('/faqs/{id}', [App\Http\Controllers\Api\FaqController::class, 'update']);
+    Route::delete('/faqs/{id}', [App\Http\Controllers\Api\FaqController::class, 'destroy']);
+    
+    // On-Boarding (POST, PUT, DELETE require auth)
+    Route::post('/on-boarding', [App\Http\Controllers\Api\OnBoardController::class, 'store']);
+    Route::put('/on-boarding/{id}', [App\Http\Controllers\Api\OnBoardController::class, 'update']);
+    Route::delete('/on-boarding/{id}', [App\Http\Controllers\Api\OnBoardController::class, 'destroy']);
+    
+    // Compliance
+    Route::get('/compliance/documents', [App\Http\Controllers\Api\ComplianceController::class, 'expiringDocuments']);
+    Route::get('/compliance/alerts', [App\Http\Controllers\Api\ComplianceController::class, 'alerts']);
+    
+    // Tariffs
+    Route::get('/tariffs', [App\Http\Controllers\Api\TariffController::class, 'index']);
+    Route::post('/tariffs', [App\Http\Controllers\Api\TariffController::class, 'store']);
+    Route::get('/tariffs/{id}', [App\Http\Controllers\Api\TariffController::class, 'show']);
+    Route::put('/tariffs/{id}', [App\Http\Controllers\Api\TariffController::class, 'update']);
+    Route::delete('/tariffs/{id}', [App\Http\Controllers\Api\TariffController::class, 'destroy']);
+    Route::get('/tariffs/calculate', [App\Http\Controllers\Api\TariffController::class, 'calculate']);
+    Route::get('/tariffs/service-defaults', [App\Http\Controllers\Api\TariffController::class, 'getServiceDefaults']);
+    
+    // Pricing Rules
+    Route::get('/pricing/rules', [App\Http\Controllers\Api\PricingController::class, 'index']);
+    Route::post('/pricing/rules', [App\Http\Controllers\Api\PricingController::class, 'store']);
+    Route::get('/pricing/rules/{id}', [App\Http\Controllers\Api\PricingController::class, 'show']);
+    Route::put('/pricing/rules/{id}', [App\Http\Controllers\Api\PricingController::class, 'update']);
+    Route::delete('/pricing/rules/{id}', [App\Http\Controllers\Api\PricingController::class, 'destroy']);
+    Route::get('/pricing/zone', [App\Http\Controllers\Api\PricingController::class, 'getZonePricing']);
+    Route::post('/pricing/zone', [App\Http\Controllers\Api\PricingController::class, 'createZonePricing']);
+    Route::get('/pricing/time', [App\Http\Controllers\Api\PricingController::class, 'getTimePricing']);
+    Route::post('/pricing/time', [App\Http\Controllers\Api\PricingController::class, 'createTimePricing']);
+    Route::post('/pricing/simulate', [App\Http\Controllers\Api\PricingController::class, 'simulate']);
+    Route::post('/pricing/simulate-enhanced', [App\Http\Controllers\Api\EnhancedPricingSimulatorController::class, 'simulate']);
+    
+    // Surge Pricing
+    Route::get('/pricing/surge', [App\Http\Controllers\Api\SurgePricingController::class, 'index']);
+    Route::post('/pricing/surge', [App\Http\Controllers\Api\SurgePricingController::class, 'store']);
+    Route::get('/pricing/surge/{id}', [App\Http\Controllers\Api\SurgePricingController::class, 'show']);
+    Route::put('/pricing/surge/{id}', [App\Http\Controllers\Api\SurgePricingController::class, 'update']);
+    Route::delete('/pricing/surge/{id}', [App\Http\Controllers\Api\SurgePricingController::class, 'destroy']);
+    Route::get('/pricing/surge/zone/{zone_id}/current', [App\Http\Controllers\Api\SurgePricingController::class, 'getCurrentSurge']);
+    
+    // Corporate Accounts
+    Route::get('/corporate/accounts', [App\Http\Controllers\Api\CorporateAccountController::class, 'index']);
+    Route::post('/corporate/accounts', [App\Http\Controllers\Api\CorporateAccountController::class, 'store']);
+    Route::get('/corporate/accounts/{id}', [App\Http\Controllers\Api\CorporateAccountController::class, 'show']);
+    Route::put('/corporate/accounts/{id}', [App\Http\Controllers\Api\CorporateAccountController::class, 'update']);
+    Route::delete('/corporate/accounts/{id}', [App\Http\Controllers\Api\CorporateAccountController::class, 'destroy']);
+    Route::get('/corporate/accounts/{id}/customers', [App\Http\Controllers\Api\CorporateAccountController::class, 'getCustomers']);
+    Route::get('/corporate/accounts/{id}/analytics', [App\Http\Controllers\Api\CorporateAccountController::class, 'getAnalytics']);
+    
+    // Corporate Employees (Employee Whitelisting)
+    Route::get('/corporate/accounts/{accountId}/employees', [App\Http\Controllers\Api\CorporateEmployeeController::class, 'index']);
+    Route::post('/corporate/accounts/{accountId}/employees', [App\Http\Controllers\Api\CorporateEmployeeController::class, 'store']);
+    Route::get('/corporate/accounts/{accountId}/employees/{id}', [App\Http\Controllers\Api\CorporateEmployeeController::class, 'show']);
+    Route::put('/corporate/accounts/{accountId}/employees/{id}', [App\Http\Controllers\Api\CorporateEmployeeController::class, 'update']);
+    Route::delete('/corporate/accounts/{accountId}/employees/{id}', [App\Http\Controllers\Api\CorporateEmployeeController::class, 'destroy']);
+    
+    // Corporate Departments (Department/Cost Center Management)
+    Route::get('/corporate/accounts/{accountId}/departments', [App\Http\Controllers\Api\CorporateDepartmentController::class, 'index']);
+    Route::post('/corporate/accounts/{accountId}/departments', [App\Http\Controllers\Api\CorporateDepartmentController::class, 'store']);
+    Route::get('/corporate/accounts/{accountId}/departments/{id}', [App\Http\Controllers\Api\CorporateDepartmentController::class, 'show']);
+    Route::put('/corporate/accounts/{accountId}/departments/{id}', [App\Http\Controllers\Api\CorporateDepartmentController::class, 'update']);
+    Route::delete('/corporate/accounts/{accountId}/departments/{id}', [App\Http\Controllers\Api\CorporateDepartmentController::class, 'destroy']);
+    
+    // Corporate Bookings (Booking & Approval Workflow)
+    Route::get('/corporate/bookings', [App\Http\Controllers\Api\CorporateBookingController::class, 'index']);
+    Route::post('/corporate/bookings', [App\Http\Controllers\Api\CorporateBookingController::class, 'store']);
+    Route::get('/corporate/bookings/{id}', [App\Http\Controllers\Api\CorporateBookingController::class, 'show']);
+    Route::post('/corporate/bookings/{id}/approve', [App\Http\Controllers\Api\CorporateBookingController::class, 'approve']);
+    Route::post('/corporate/bookings/{id}/reject', [App\Http\Controllers\Api\CorporateBookingController::class, 'reject']);
+    Route::get('/corporate/accounts/{accountId}/bookings', [App\Http\Controllers\Api\CorporateBookingController::class, 'getAccountBookings']);
+    
+    // Corporate Invoices (Monthly Invoicing)
+    Route::get('/corporate/accounts/{accountId}/invoices', [App\Http\Controllers\Api\CorporateInvoiceController::class, 'index']);
+    Route::post('/corporate/accounts/{accountId}/invoices/generate', [App\Http\Controllers\Api\CorporateInvoiceController::class, 'generate']);
+    Route::get('/corporate/invoices/{id}', [App\Http\Controllers\Api\CorporateInvoiceController::class, 'show']);
+    Route::put('/corporate/invoices/{id}', [App\Http\Controllers\Api\CorporateInvoiceController::class, 'update']);
+    Route::post('/corporate/invoices/{id}/send', [App\Http\Controllers\Api\CorporateInvoiceController::class, 'send']);
+    Route::post('/corporate/invoices/{id}/pay', [App\Http\Controllers\Api\CorporateInvoiceController::class, 'pay']);
+    
+    // Corporate Discounts
+    Route::get('/pricing/corporate/discounts', [App\Http\Controllers\Api\CorporateDiscountController::class, 'index']);
+    Route::post('/pricing/corporate/discounts', [App\Http\Controllers\Api\CorporateDiscountController::class, 'store']);
+    Route::get('/pricing/corporate/discounts/{id}', [App\Http\Controllers\Api\CorporateDiscountController::class, 'show']);
+    Route::put('/pricing/corporate/discounts/{id}', [App\Http\Controllers\Api\CorporateDiscountController::class, 'update']);
+    Route::delete('/pricing/corporate/discounts/{id}', [App\Http\Controllers\Api\CorporateDiscountController::class, 'destroy']);
+    Route::post('/pricing/corporate/discounts/calculate', [App\Http\Controllers\Api\CorporateDiscountController::class, 'calculate']);
+    
+    // Web Booking Widget
+    Route::get('/widget/configs', [App\Http\Controllers\Api\WidgetController::class, 'index']);
+    Route::post('/widget/configs', [App\Http\Controllers\Api\WidgetController::class, 'store']);
+    Route::get('/widget/configs/{id}', [App\Http\Controllers\Api\WidgetController::class, 'show']);
+    Route::put('/widget/configs/{id}', [App\Http\Controllers\Api\WidgetController::class, 'update']);
+    Route::delete('/widget/configs/{id}', [App\Http\Controllers\Api\WidgetController::class, 'destroy']);
+    Route::get('/widget/configs/{id}/code', [App\Http\Controllers\Api\WidgetController::class, 'getEmbedCode']);
+    
+    // Notification Management Routes
+    Route::prefix('notifications')->group(function () {
+        // Templates
+        Route::get('/templates', [App\Http\Controllers\Api\NotificationController::class, 'getTemplates']);
+        Route::post('/templates', [App\Http\Controllers\Api\NotificationController::class, 'createTemplate']);
+        Route::put('/templates/{id}', [App\Http\Controllers\Api\NotificationController::class, 'updateTemplate']);
+        Route::delete('/templates/{id}', [App\Http\Controllers\Api\NotificationController::class, 'deleteTemplate']);
+        
+        // Preferences
+        Route::get('/preferences', [App\Http\Controllers\Api\NotificationController::class, 'getPreferences']);
+        Route::put('/preferences/{user_id}', [App\Http\Controllers\Api\NotificationController::class, 'updatePreferences']);
+        
+        // Delivery & Analytics
+        Route::get('/delivery', [App\Http\Controllers\Api\NotificationController::class, 'getDeliveryStats']);
+        Route::get('/analytics', [App\Http\Controllers\Api\NotificationController::class, 'getAnalytics']);
+        
+        // Send & Schedule
+        Route::post('/send', [App\Http\Controllers\Api\NotificationController::class, 'send']);
+    });
+    
+    // Partner Portal API Routes
+    Route::prefix('partner-portal')->group(function () {
+        // Partner Fleets
+        Route::get('/fleets', [App\Http\Controllers\Api\PartnerPortalController::class, 'getFleets']);
+        Route::post('/fleets', [App\Http\Controllers\Api\PartnerPortalController::class, 'createFleet']);
+        Route::get('/fleets/{id}', [App\Http\Controllers\Api\PartnerPortalController::class, 'getFleet']);
+        Route::put('/fleets/{id}', [App\Http\Controllers\Api\PartnerPortalController::class, 'updateFleet']);
+        Route::post('/fleets/{id}/approve', [App\Http\Controllers\Api\PartnerPortalController::class, 'approveFleet']);
+        Route::post('/fleets/{id}/suspend', [App\Http\Controllers\Api\PartnerPortalController::class, 'suspendFleet']);
+        Route::get('/fleets/{id}/statistics', [App\Http\Controllers\Api\PartnerPortalController::class, 'getStatistics']);
+        
+        // Partner Drivers
+        Route::get('/fleets/{fleetId}/drivers', [App\Http\Controllers\Api\PartnerPortalController::class, 'getDrivers']);
+        Route::post('/fleets/{fleetId}/drivers', [App\Http\Controllers\Api\PartnerPortalController::class, 'createDriver']);
+        Route::get('/fleets/{fleetId}/drivers/{id}', [App\Http\Controllers\Api\PartnerPortalController::class, 'getDriver']);
+        Route::put('/fleets/{fleetId}/drivers/{id}', [App\Http\Controllers\Api\PartnerPortalController::class, 'updateDriver']);
+        Route::delete('/fleets/{fleetId}/drivers/{id}', [App\Http\Controllers\Api\PartnerPortalController::class, 'deleteDriver']);
+        
+        // Partner Orders
+        Route::get('/fleets/{fleetId}/orders', [App\Http\Controllers\Api\PartnerPortalController::class, 'getOrders']);
+        Route::post('/fleets/{fleetId}/orders', [App\Http\Controllers\Api\PartnerPortalController::class, 'createOrder']);
+        
+        // Partner Vehicles
+        Route::get('/fleets/{fleetId}/vehicles', [App\Http\Controllers\Api\PartnerPortalController::class, 'getVehicles']);
+        Route::post('/fleets/{fleetId}/vehicles', [App\Http\Controllers\Api\PartnerPortalController::class, 'createVehicle']);
+        Route::get('/fleets/{fleetId}/vehicles/{id}', [App\Http\Controllers\Api\PartnerPortalController::class, 'getVehicle']);
+        Route::put('/fleets/{fleetId}/vehicles/{id}', [App\Http\Controllers\Api\PartnerPortalController::class, 'updateVehicle']);
+        Route::delete('/fleets/{fleetId}/vehicles/{id}', [App\Http\Controllers\Api\PartnerPortalController::class, 'deleteVehicle']);
+    });
+    
+    // Provider Management Routes
+    Route::prefix('providers')->group(function () {
+        // Get available providers
+        Route::get('/notifications', [App\Http\Controllers\Api\ProviderController::class, 'getNotificationProviders']);
+        Route::get('/payments', [App\Http\Controllers\Api\ProviderController::class, 'getPaymentProviders']);
+        
+        // Tenant provider configurations
+        Route::get('/tenant/{tenantId}/configurations', [App\Http\Controllers\Api\ProviderController::class, 'getTenantConfigurations']);
+        Route::get('/tenant/{tenantId}/configurations/{id}', [App\Http\Controllers\Api\ProviderController::class, 'getTenantConfiguration']);
+        Route::post('/tenant/{tenantId}/configurations', [App\Http\Controllers\Api\ProviderController::class, 'createOrUpdateConfiguration']);
+        Route::post('/tenant/{tenantId}/configurations/{id}/test', [App\Http\Controllers\Api\ProviderController::class, 'testConfiguration']);
+        Route::delete('/tenant/{tenantId}/configurations/{id}', [App\Http\Controllers\Api\ProviderController::class, 'deleteConfiguration']);
+        
+        // Get active provider for tenant
+        Route::get('/tenant/{tenantId}/active', [App\Http\Controllers\Api\ProviderController::class, 'getActiveProviders']);
+    });
+    
+    // Dispatch Console
+    // Real-time Vehicle Tracking
+    Route::get('/dispatch/vehicles', [App\Http\Controllers\Api\DispatchController::class, 'getAllVehicles']);
+    Route::get('/dispatch/vehicles/{id}/location', [App\Http\Controllers\Api\DispatchController::class, 'getVehicleLocation']);
+    Route::get('/dispatch/vehicles/online', [App\Http\Controllers\Api\DispatchController::class, 'getOnlineVehicles']);
+    
+    // Heatmap & Analytics
+    Route::get('/dispatch/heatmap', [App\Http\Controllers\Api\DispatchController::class, 'getHeatmap']);
+    Route::get('/dispatch/analytics', [App\Http\Controllers\Api\DispatchController::class, 'getAnalytics']);
+    
+    // Booking Management
+    Route::post('/dispatch/bookings', [App\Http\Controllers\Api\DispatchController::class, 'createBooking']);
+    Route::post('/dispatch/bookings/bulk', [App\Http\Controllers\Api\DispatchController::class, 'createBulkBookings']);
+    Route::get('/dispatch/bookings/pending', [App\Http\Controllers\Api\DispatchController::class, 'getPendingBookings']);
+    Route::get('/dispatch/bookings/unassigned', [App\Http\Controllers\Api\DispatchController::class, 'getUnassignedBookings']);
+    
+    // Driver Assignment
+    Route::post('/dispatch/orders/{id}/assign', [App\Http\Controllers\Api\DispatchController::class, 'assignDriver']);
+    Route::post('/dispatch/orders/{id}/auto-assign', [App\Http\Controllers\Api\DispatchController::class, 'autoAssign']);
+    Route::post('/dispatch/orders/{id}/reassign', [App\Http\Controllers\Api\DispatchController::class, 'reassignDriver']);
+    Route::post('/dispatch/orders/batch-assign', [App\Http\Controllers\Api\DispatchController::class, 'batchAssign']);
+    Route::post('/dispatch/orders/batch-auto-assign', [App\Http\Controllers\Api\DispatchController::class, 'batchAutoAssign']);
+    Route::get('/dispatch/orders/{id}/suggested-drivers', [App\Http\Controllers\Api\DispatchController::class, 'getSuggestedDrivers']);
+    
+    // Dispatch Rules
+    Route::get('/dispatch/rules', [App\Http\Controllers\Api\DispatchController::class, 'getRules']);
+    Route::post('/dispatch/rules', [App\Http\Controllers\Api\DispatchController::class, 'createRule']);
+    Route::put('/dispatch/rules/{id}', [App\Http\Controllers\Api\DispatchController::class, 'updateRule']);
+    Route::delete('/dispatch/rules/{id}', [App\Http\Controllers\Api\DispatchController::class, 'deleteRule']);
+    
+    // Dispatcher-Driver Chat
+    Route::get('/dispatch/chat/{driver_id}', [App\Http\Controllers\Api\DispatchController::class, 'getChat']);
+    Route::post('/dispatch/chat', [App\Http\Controllers\Api\DispatchController::class, 'sendMessage']);
+    Route::get('/dispatch/chat/unread', [App\Http\Controllers\Api\DispatchController::class, 'getUnreadCount']);
+    Route::put('/dispatch/chat/{id}/read', [App\Http\Controllers\Api\DispatchController::class, 'markMessageAsRead']);
+    
+    // SOS Alerts
+    Route::get('/dispatch/sos', [App\Http\Controllers\Api\DispatchController::class, 'getSosAlerts']);
+    Route::post('/dispatch/sos/{id}/acknowledge', [App\Http\Controllers\Api\DispatchController::class, 'acknowledgeSos']);
+    Route::post('/dispatch/sos/{id}/resolve', [App\Http\Controllers\Api\DispatchController::class, 'resolveSos']);
+    Route::get('/dispatch/sos/history', [App\Http\Controllers\Api\DispatchController::class, 'getSosHistory']);
+    
+    // Auto-Dispatch Algorithm
+    Route::get('/dispatch/algorithm/config', [App\Http\Controllers\Api\DispatchController::class, 'getAlgorithmConfig']);
+    Route::put('/dispatch/algorithm/config', [App\Http\Controllers\Api\DispatchController::class, 'updateAlgorithmConfig']);
+    Route::get('/dispatch/algorithm/test', [App\Http\Controllers\Api\DispatchController::class, 'testAlgorithm']);
+    
+    // Booking Queue
+    Route::get('/dispatch/queue', [App\Http\Controllers\Api\DispatchController::class, 'getQueue']);
+    Route::post('/dispatch/queue/{id}/assign', [App\Http\Controllers\Api\DispatchController::class, 'assignFromQueue']);
+    Route::put('/dispatch/queue/{id}/priority', [App\Http\Controllers\Api\DispatchController::class, 'updateQueuePriority']);
+    Route::delete('/dispatch/queue/{id}', [App\Http\Controllers\Api\DispatchController::class, 'removeFromQueue']);
+    Route::post('/dispatch/queue/expire-stale', [App\Http\Controllers\Api\DispatchController::class, 'expireStaleEntries']);
+    
+    // Driver Matching Criteria
+    Route::get('/dispatch/matching-criteria', [App\Http\Controllers\Api\DispatchController::class, 'getMatchingCriteria']);
+    Route::put('/dispatch/matching-criteria', [App\Http\Controllers\Api\DispatchController::class, 'updateMatchingCriteria']);
+    Route::post('/dispatch/algorithm/run', [App\Http\Controllers\Api\DispatchController::class, 'runAlgorithm']);
+    
+    // Maps & Geolocation Routes
+    Route::prefix('maps')->group(function () {
+        // Geofence Management
+        Route::get('/geofences', [App\Http\Controllers\Api\MapController::class, 'getGeofences']);
+        Route::post('/geofences', [App\Http\Controllers\Api\MapController::class, 'createGeofence']);
+        Route::get('/geofences/{id}', [App\Http\Controllers\Api\MapController::class, 'getGeofence']);
+        Route::put('/geofences/{id}', [App\Http\Controllers\Api\MapController::class, 'updateGeofence']);
+        Route::delete('/geofences/{id}', [App\Http\Controllers\Api\MapController::class, 'deleteGeofence']);
+        Route::post('/geofences/check-point', [App\Http\Controllers\Api\MapController::class, 'checkPoint']);
+        
+        // Route Optimization
+        Route::get('/settings/route-optimization', [App\Http\Controllers\Api\MapController::class, 'getRouteOptimizationSettings']);
+        Route::put('/settings/route-optimization', [App\Http\Controllers\Api\MapController::class, 'updateRouteOptimizationSettings']);
+        Route::post('/routes/optimize', [App\Http\Controllers\Api\MapController::class, 'optimizeRoute']);
+        
+        // Vehicle Clustering
+        Route::get('/vehicles/clustered', [App\Http\Controllers\Api\MapController::class, 'getClusteredVehicles']);
+    });
+    
+    // Reports API Routes
+    Route::prefix('reports')->group(function () {
+        // Standard Reports
+        Route::get('/users', [App\Http\Controllers\Api\ReportController::class, 'users']);
+        Route::get('/drivers', [App\Http\Controllers\Api\ReportController::class, 'drivers']);
+        Route::get('/rides', [App\Http\Controllers\Api\ReportController::class, 'rides']);
+        Route::get('/transactions', [App\Http\Controllers\Api\ReportController::class, 'transactions']);
+        
+        // Advanced Reports
+        Route::get('/revenue', [App\Http\Controllers\Api\ReportController::class, 'getRevenueReport']);
+        Route::get('/driver-performance', [App\Http\Controllers\Api\ReportController::class, 'getDriverPerformance']);
+        Route::get('/customer-analytics', [App\Http\Controllers\Api\ReportController::class, 'getCustomerAnalytics']);
+        Route::get('/booking-trends', [App\Http\Controllers\Api\ReportController::class, 'getBookingTrends']);
+        Route::get('/financial', [App\Http\Controllers\Api\ReportController::class, 'getFinancialReport']);
+        
+        // Report Templates
+        Route::get('/templates', [App\Http\Controllers\Api\ReportController::class, 'getTemplates']);
+        Route::post('/templates', [App\Http\Controllers\Api\ReportController::class, 'createTemplate']);
+        Route::put('/templates/{id}', [App\Http\Controllers\Api\ReportController::class, 'updateTemplate']);
+        Route::delete('/templates/{id}', [App\Http\Controllers\Api\ReportController::class, 'deleteTemplate']);
+        
+        // Export & Schedule
+        Route::post('/export', [App\Http\Controllers\Api\ReportController::class, 'export']);
+        Route::post('/schedule', [App\Http\Controllers\Api\ReportController::class, 'schedule']);
+    });
+    
+    // Analytics API Routes
+    Route::prefix('analytics')->group(function () {
+        Route::get('/dashboard', [App\Http\Controllers\Api\AnalyticsController::class, 'getDashboard']);
+        Route::get('/events', [App\Http\Controllers\Api\AnalyticsController::class, 'getEvents']);
+        Route::post('/events', [App\Http\Controllers\Api\AnalyticsController::class, 'trackEvent']);
+    });
+    
+    // Security & Audit API Routes (with IP whitelist and rate limiting)
+    Route::middleware(['api.auth', 'ip.whitelist', 'rate.limit'])->prefix('admin')->group(function () {
+        // Audit Logs
+        Route::prefix('audit-logs')->group(function () {
+            Route::get('/', [App\Http\Controllers\Api\Admin\AuditLogController::class, 'index']);
+            Route::get('/{id}', [App\Http\Controllers\Api\Admin\AuditLogController::class, 'show']);
+            Route::get('/export', [App\Http\Controllers\Api\Admin\AuditLogController::class, 'export']);
+            Route::post('/search', [App\Http\Controllers\Api\Admin\AuditLogController::class, 'search']);
+        });
+        
+        // Security Events
+        Route::prefix('security-events')->group(function () {
+            Route::get('/', [App\Http\Controllers\Api\Admin\SecurityEventController::class, 'index']);
+            Route::get('/stats', [App\Http\Controllers\Api\Admin\SecurityEventController::class, 'stats']);
+            Route::get('/{id}', [App\Http\Controllers\Api\Admin\SecurityEventController::class, 'show']);
+            Route::put('/{id}/resolve', [App\Http\Controllers\Api\Admin\SecurityEventController::class, 'resolve']);
+        });
+        
+        // IP Whitelist
+        Route::prefix('ip-whitelist')->group(function () {
+            Route::get('/', [App\Http\Controllers\Api\Admin\IpWhitelistController::class, 'index']);
+            Route::post('/', [App\Http\Controllers\Api\Admin\IpWhitelistController::class, 'store']);
+            Route::put('/{id}', [App\Http\Controllers\Api\Admin\IpWhitelistController::class, 'update']);
+            Route::delete('/{id}', [App\Http\Controllers\Api\Admin\IpWhitelistController::class, 'destroy']);
+        });
+        
+        // Sessions
+        Route::prefix('sessions')->group(function () {
+            Route::get('/', [App\Http\Controllers\Api\Admin\SessionController::class, 'index']);
+            Route::get('/user/{userId}', [App\Http\Controllers\Api\Admin\SessionController::class, 'getUserSessions']);
+            Route::delete('/{id}', [App\Http\Controllers\Api\Admin\SessionController::class, 'destroy']);
+            Route::post('/revoke-all', [App\Http\Controllers\Api\Admin\SessionController::class, 'revokeAll']);
+        });
+        
+        // Two-Factor Authentication
+        Route::prefix('two-factor')->group(function () {
+            Route::get('/{userId}', [App\Http\Controllers\Api\Admin\TwoFactorAuthController::class, 'show']);
+            Route::post('/{userId}/enable', [App\Http\Controllers\Api\Admin\TwoFactorAuthController::class, 'enable']);
+            Route::post('/{userId}/verify', [App\Http\Controllers\Api\Admin\TwoFactorAuthController::class, 'verify']);
+            Route::post('/{userId}/disable', [App\Http\Controllers\Api\Admin\TwoFactorAuthController::class, 'disable']);
+            Route::get('/stats', [App\Http\Controllers\Api\Admin\TwoFactorAuthController::class, 'stats']);
+        });
+        
+        // Security Dashboard
+        Route::prefix('security')->group(function () {
+            Route::get('/dashboard', [App\Http\Controllers\Api\Admin\SecurityDashboardController::class, 'dashboard']);
+            Route::get('/rate-limit-status', [App\Http\Controllers\Api\Admin\SecurityDashboardController::class, 'rateLimitStatus']);
+        });
+    });
+    
+    // Alternative routes for consistency (as per tracking document)
+    // Audit Logs (alias routes)
+    Route::prefix('audit')->group(function () {
+        Route::get('/logs', [App\Http\Controllers\Api\Admin\AuditLogController::class, 'index']);
+        Route::get('/logs/{id}', [App\Http\Controllers\Api\Admin\AuditLogController::class, 'show']);
+        Route::get('/logs/export', [App\Http\Controllers\Api\Admin\AuditLogController::class, 'export']);
+        Route::post('/logs/search', [App\Http\Controllers\Api\Admin\AuditLogController::class, 'search']);
+    });
+    
+    // Security (alias routes)
+    Route::prefix('security')->group(function () {
+        // Security Events
+        Route::get('/events', [App\Http\Controllers\Api\Admin\SecurityEventController::class, 'index']);
+        Route::get('/events/{id}', [App\Http\Controllers\Api\Admin\SecurityEventController::class, 'show']);
+        Route::put('/events/{id}/resolve', [App\Http\Controllers\Api\Admin\SecurityEventController::class, 'resolve']);
+        
+        // IP Whitelist
+        Route::get('/ip-whitelist', [App\Http\Controllers\Api\Admin\IpWhitelistController::class, 'index']);
+        Route::post('/ip-whitelist', [App\Http\Controllers\Api\Admin\IpWhitelistController::class, 'store']);
+        Route::delete('/ip-whitelist/{id}', [App\Http\Controllers\Api\Admin\IpWhitelistController::class, 'destroy']);
+        
+        // 2FA Config
+        Route::get('/2fa/config', [App\Http\Controllers\Api\Admin\TwoFactorAuthController::class, 'stats']);
+        Route::post('/2fa/enable', [App\Http\Controllers\Api\Admin\TwoFactorAuthController::class, 'enable']);
+        Route::post('/2fa/disable', [App\Http\Controllers\Api\Admin\TwoFactorAuthController::class, 'disable']);
+        
+        // Sessions
+        Route::get('/sessions', [App\Http\Controllers\Api\Admin\SessionController::class, 'index']);
+        Route::delete('/sessions/{id}', [App\Http\Controllers\Api\Admin\SessionController::class, 'destroy']);
+        
+        // Rate Limits
+        Route::get('/rate-limits', [App\Http\Controllers\Api\Admin\SecurityDashboardController::class, 'rateLimitStatus']);
+    });
+    
+    // Settings API Routes
+    Route::prefix('settings')->group(function () {
+        // Basic settings
+        Route::get('/', [App\Http\Controllers\Api\SettingController::class, 'index']);
+        Route::get('/global', [App\Http\Controllers\Api\SettingController::class, 'global']);
+        Route::get('/category/{category}', [App\Http\Controllers\Api\SettingController::class, 'getByCategory']);
+        Route::post('/bulk', [App\Http\Controllers\Api\SettingController::class, 'updateBulk']);
+        
+        // System Settings (for admin panel)
+        Route::get('/system', [App\Http\Controllers\Api\SettingController::class, 'listSystemSettings']);
+        Route::get('/system/{id}', [App\Http\Controllers\Api\SettingController::class, 'getSystemSetting']);
+        Route::put('/system/{id}', [App\Http\Controllers\Api\SettingController::class, 'updateSystemSetting']);
+        Route::delete('/system/{id}', [App\Http\Controllers\Api\SettingController::class, 'deleteSystemSetting']);
+        
+        // Feature Flags
+        Route::get('/feature-flags', [App\Http\Controllers\Api\SettingController::class, 'getFeatureFlags']);
+        Route::post('/feature-flags', [App\Http\Controllers\Api\SettingController::class, 'createFeatureFlag']);
+        Route::put('/feature-flags/{id}', [App\Http\Controllers\Api\SettingController::class, 'updateFeatureFlag']);
+        Route::delete('/feature-flags/{id}', [App\Http\Controllers\Api\SettingController::class, 'deleteFeatureFlag']);
+        
+        // Integrations
+        Route::get('/integrations', [App\Http\Controllers\Api\SettingController::class, 'getIntegrations']);
+        Route::put('/integrations/{type}', [App\Http\Controllers\Api\SettingController::class, 'updateIntegration']);
+        
+        // Import/Export
+        Route::get('/export', [App\Http\Controllers\Api\SettingController::class, 'export']);
+        Route::post('/import', [App\Http\Controllers\Api\SettingController::class, 'import']);
+        
+        // Wait Time Settings (must be before catch-all /{key} route)
+        Route::get('/wait-time', [App\Http\Controllers\Api\SettingController::class, 'getWaitTimeSettings']);
+        Route::put('/wait-time', [App\Http\Controllers\Api\SettingController::class, 'updateWaitTimeSettings']);
+        
+        // Hold Charge Settings (must be before catch-all /{key} route)
+        Route::get('/hold-charges', [App\Http\Controllers\Api\SettingController::class, 'getHoldChargeSettings']);
+        Route::put('/hold-charges', [App\Http\Controllers\Api\SettingController::class, 'updateHoldChargeSettings']);
+        
+        // Cancellation Penalty Rules (must be before catch-all /{key} route)
+        Route::get('/cancellation-penalty', [App\Http\Controllers\Api\SettingController::class, 'getCancellationPenaltyRules']);
+        Route::put('/cancellation-penalty', [App\Http\Controllers\Api\SettingController::class, 'updateCancellationPenaltyRules']);
+        
+        // Catch-all routes (must be last)
+        Route::get('/{key}', [App\Http\Controllers\Api\SettingController::class, 'show']);
+        Route::put('/{key}', [App\Http\Controllers\Api\SettingController::class, 'update']);
+    });
+    
+    // Order Calculations
+    Route::post('/orders/{id}/calculate-wait-time', [App\Http\Controllers\Api\OrderController::class, 'calculateWaitTime']);
+    Route::post('/orders/{id}/calculate-hold-charges', [App\Http\Controllers\Api\OrderController::class, 'calculateHoldCharges']);
+    Route::get('/orders/{id}/fare-breakdown', [App\Http\Controllers\Api\OrderController::class, 'getFareBreakdown']);
+    Route::post('/orders/{id}/calculate-cancellation-penalty', [App\Http\Controllers\Api\OrderController::class, 'calculateCancellationPenalty']);
+    
+    // Sync validation endpoints
+    Route::prefix('sync/validate')->group(function () {
+        Route::get('/order/{id}', [App\Http\Controllers\Api\SyncValidationController::class, 'validateOrder']);
+        Route::get('/driver/{id}', [App\Http\Controllers\Api\SyncValidationController::class, 'validateDriver']);
+        Route::get('/orders', [App\Http\Controllers\Api\SyncValidationController::class, 'validateAllOrders']);
+        Route::get('/drivers', [App\Http\Controllers\Api\SyncValidationController::class, 'validateAllDrivers']);
+    });
+    
+    // Invoices
+    Route::prefix('invoices')->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\InvoiceController::class, 'index']);
+        Route::post('/generate', [App\Http\Controllers\Api\InvoiceController::class, 'generate']);
+        Route::get('/{id}', [App\Http\Controllers\Api\InvoiceController::class, 'show']);
+        Route::put('/{id}', [App\Http\Controllers\Api\InvoiceController::class, 'update']);
+        Route::delete('/{id}', [App\Http\Controllers\Api\InvoiceController::class, 'destroy']);
+    });
+    
+    // Payment Methods
+    Route::prefix('payment-methods')->group(function () {
+        Route::get('/', [App\Http\Controllers\Api\PaymentMethodController::class, 'index']);
+        Route::post('/', [App\Http\Controllers\Api\PaymentMethodController::class, 'store']);
+        Route::get('/{id}', [App\Http\Controllers\Api\PaymentMethodController::class, 'show']);
+        Route::put('/{id}', [App\Http\Controllers\Api\PaymentMethodController::class, 'update']);
+        Route::delete('/{id}', [App\Http\Controllers\Api\PaymentMethodController::class, 'destroy']);
+        Route::put('/{id}/set-default', [App\Http\Controllers\Api\PaymentMethodController::class, 'setDefault']);
+    });
+    
+    // Payment Reconciliation & Refunds
+    Route::prefix('payments')->group(function () {
+        Route::get('/reconciliation', [App\Http\Controllers\Api\PaymentController::class, 'getReconciliation']);
+        Route::post('/reconcile', [App\Http\Controllers\Api\PaymentController::class, 'reconcile']);
+        Route::post('/{id}/refund', [App\Http\Controllers\Api\PaymentController::class, 'processRefund']);
+        Route::get('/refunds', [App\Http\Controllers\Api\PaymentController::class, 'getRefunds']);
+    });
+    
+    // Automated Payouts
+    Route::prefix('payouts')->group(function () {
+        Route::get('/automated/config', [App\Http\Controllers\Api\PayoutController::class, 'getAutomatedConfig']);
+        Route::put('/automated/config', [App\Http\Controllers\Api\PayoutController::class, 'updateAutomatedConfig']);
+        Route::post('/process', [App\Http\Controllers\Api\PayoutController::class, 'processPayouts']);
+    });
+});
+
+// Tenant API Routes (use simplified authentication that works with web sessions)
+// These routes are called from admin panel, so they need web session access
+Route::middleware(['web', 'tenant.api.auth'])->group(function () {
+    Route::get('/tenants', [App\Http\Controllers\Api\TenantController::class, 'index']);
+    Route::post('/tenants', [App\Http\Controllers\Api\TenantController::class, 'store']);
+    Route::get('/tenants/{id}', [App\Http\Controllers\Api\TenantController::class, 'show']);
+    Route::put('/tenants/{id}', [App\Http\Controllers\Api\TenantController::class, 'update']);
+    Route::post('/tenants/{id}/approve', [App\Http\Controllers\Api\TenantController::class, 'approve']);
+    Route::post('/tenants/{id}/suspend', [App\Http\Controllers\Api\TenantController::class, 'suspend']);
+    
+    // Vehicles (moved here for better web session authentication support)
+    Route::get('/vehicles', [App\Http\Controllers\Api\VehicleController::class, 'index']);
+    Route::post('/vehicles', [App\Http\Controllers\Api\VehicleController::class, 'store']);
+    Route::get('/vehicles/{id}', [App\Http\Controllers\Api\VehicleController::class, 'show']);
+    Route::put('/vehicles/{id}', [App\Http\Controllers\Api\VehicleController::class, 'update']);
+    Route::delete('/vehicles/{id}', [App\Http\Controllers\Api\VehicleController::class, 'destroy']);
+            Route::post('/vehicles/bulk-assign', [App\Http\Controllers\Api\VehicleController::class, 'bulkAssign']);
+            Route::post('/vehicles/{id}/assign', [App\Http\Controllers\Api\VehicleController::class, 'assignDriver']);
+            Route::post('/vehicles/{id}/unassign', [App\Http\Controllers\Api\VehicleController::class, 'unassignDriver']);
+            Route::get('/vehicles/{id}/assignments', [App\Http\Controllers\Api\VehicleController::class, 'getAssignmentHistory']);
+            Route::get('/vehicles/{id}/maintenance', [App\Http\Controllers\Api\VehicleController::class, 'getMaintenance']);
+            Route::post('/vehicles/{id}/maintenance', [App\Http\Controllers\Api\VehicleController::class, 'scheduleMaintenance']);
+            Route::put('/vehicles/{vehicle_id}/maintenance/{id}', [App\Http\Controllers\Api\VehicleController::class, 'updateMaintenance']);
+    
+    // Vehicle Types - POST/PUT/DELETE require auth, but GET is public (handled at line 252-253)
+    Route::post('/vehicle-types', [App\Http\Controllers\Api\VehicleTypeController::class, 'store']);
+    Route::put('/vehicle-types/{id}', [App\Http\Controllers\Api\VehicleTypeController::class, 'update']);
+    Route::delete('/vehicle-types/{id}', [App\Http\Controllers\Api\VehicleTypeController::class, 'destroy']);
+    
+    Route::get('/tenants/{id}/settings', [App\Http\Controllers\Api\TenantController::class, 'getSettings']);
+    Route::put('/tenants/{id}/settings', [App\Http\Controllers\Api\TenantController::class, 'updateSettings']);
+    Route::get('/tenants/{id}/billing', [App\Http\Controllers\Api\TenantController::class, 'getBilling']);
+    Route::post('/tenants/{id}/subscription/upgrade', [App\Http\Controllers\Api\TenantController::class, 'upgradeSubscription']);
+    Route::post('/tenants/{id}/subscription/downgrade', [App\Http\Controllers\Api\TenantController::class, 'downgradeSubscription']);
+    Route::get('/tenants/{id}/analytics', [App\Http\Controllers\Api\TenantController::class, 'getAnalytics']);
+});
+
+// Public Auth Routes (No authentication required)
+Route::post('/mobile/auth/social', [App\Http\Controllers\Api\AuthController::class, 'socialLogin']);
+
+// Public Widget Routes (No authentication required)
+Route::prefix('widget')->group(function () {
+    // Get widget configuration (public)
+    Route::get('/{widgetKey}/config', [App\Http\Controllers\Api\WidgetController::class, 'getPublicConfig']);
+    
+    // Create booking from widget (public, but may require phone verification)
+    Route::post('/bookings', [App\Http\Controllers\Api\WidgetController::class, 'createBooking']);
+});
+
+// Broadcasting authentication route for Pusher private channels
+// This route must be accessible without CSRF token for Pusher to work
+Route::match(['get', 'post'], '/broadcasting/auth', function (Request $request) {
+    // Always return 200 to prevent 500 errors - broadcasting is optional
+    try {
+        $user = $request->user();
+        if (!$user) {
+            $apiUser = $request->get('api_user');
+            if (!$apiUser) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Authentication required for broadcasting',
+                ], 200);
+            }
+        }
+        
+        $authResponse = \Illuminate\Support\Facades\Broadcast::auth($request);
+        return $authResponse;
+    } catch (\Exception $e) {
+        \Illuminate\Support\Facades\Log::warning('Broadcasting auth failed', ['error' => $e->getMessage()]);
+        return response()->json([
+            'success' => false,
+            'message' => 'Broadcasting authentication failed',
+        ], 200);
+    }
+})->middleware(['api.auth'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
+
+// Swagger documentation asset route (for L5-Swagger assets)
+Route::get('/documentation.json/asset/{path}', function(/usr/local/opt/postgresql@15/bin /Users/shripaljadhav/gradle/gradle-4.8/bin /usr/local/lib/ruby/gems/3.4.0/bin /usr/local/opt/ruby/bin /opt/homebrew/opt/ruby/bin /Users/shripaljadhav/.nvm/versions/node/v22.18.0/bin /usr/local/Cellar/mongodb-community/8.0.4/bin /Users/shripaljadhav/fvm/default/bin /usr/local/bin /System/Cryptexes/App/usr/bin /usr/bin /bin /usr/sbin /sbin /var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin /var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin /var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin /Library/Apple/usr/bin /usr/local/opt/postgresql@15/bin /Users/shripaljadhav/gradle/gradle-4.8/bin /usr/local/lib/ruby/gems/3.4.0/bin /usr/local/opt/ruby/bin /opt/homebrew/opt/ruby/bin /Users/shripaljadhav/.nvm/versions/node/v22.18.0/bin /usr/local/Cellar/mongodb-community/8.0.4/bin /Users/shripaljadhav/fvm/default/bin /Library/Ruby/Gems/2.6.0/bin /Users/shripaljadhav/.pub-cache/bin /Library/Ruby/Gems/2.6.0/bin /Users/shripaljadhav/.pub-cache/bin) {
+    return response()->json(['success' => false, 'message' => 'Documentation asset not available', 'data' => null], 200);
+})->where('path', '.*');

@@ -15,8 +15,12 @@ class DriverView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (driverId == null || driverId!.isEmpty) {
+      return const SizedBox();
+    }
+    
     return FutureBuilder<DriverUserModel?>(
-        future: _api.getDriver(driverId.toString()),
+        future: _api.getDriver(driverId!),
         builder: (context, snapshot) {
           switch (snapshot.connectionState) {
             case ConnectionState.waiting:
@@ -89,7 +93,9 @@ class DriverView extends StatelessWidget {
                           child: CachedNetworkImage(
                             height: 50,
                             width: 50,
-                            imageUrl: driverModel.profilePic.toString(),
+                            imageUrl: (driverModel.profilePic != null && driverModel.profilePic!.isNotEmpty) 
+                                ? driverModel.profilePic.toString() 
+                                : Constant.userPlaceHolder,
                             fit: BoxFit.cover,
                             placeholder: (context, url) => Constant.loader(),
                             errorWidget: (context, url, error) => Image.network(Constant.userPlaceHolder),

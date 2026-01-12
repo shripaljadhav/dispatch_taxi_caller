@@ -14,10 +14,12 @@ import 'package:customer/themes/button_them.dart';
 import 'package:customer/themes/responsive.dart';
 import 'package:customer/themes/text_field_them.dart';
 import 'package:customer/ui/dashboard_screen.dart';
+import 'package:customer/ui/auth_screen/login_screen.dart';
 import 'package:customer/ui/terms_and_condition/terms_and_condition_screen.dart';
 import 'package:customer/utils/DarkThemeProvider.dart';
 import 'package:customer/services/api_repository.dart';
 import 'package:customer/services/api_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -268,35 +270,48 @@ class InformationScreen extends StatelessWidget {
                                 userModel.isActive = true;
                                 userModel.createdAt = DateTime.now();
 
-                                await ApiRepository().updateProfile(userModel.toJson()).then((value) async {
-                                  // Exchange Firebase token for JWT after user registration
-                                  if (value == true) {
-                                    final authResult = await AuthService.instance.exchangeFirebaseTokenForJWT(
-                                      userType: 'customer',
-                                      fullName: userModel.fullName,
-                                      email: userModel.email,
-                                      profilePic: userModel.profilePic,
-                                    );
-                                    
-                                    // Verify token was saved before proceeding
-                                    if (authResult == null) {
-                                      ShowToastDialog.closeLoader();
-                                      ShowToastDialog.showToast('Failed to authenticate. Please try again.'.tr);
-                                      return;
-                                    }
-                                    
-                                    // Apply referral code after user is created and authenticated
-                                    final referralModel = ReferralModel(
-                                      referralBy: controller.referralCodeController.value.text.trim(),
-                                    );
-                                    await ApiRepository().addReferral(referralModel);
-                                  }
+                                // Verify Firebase user exists before proceeding
+                                final firebaseUser = FirebaseAuth.instance.currentUser;
+                                if (firebaseUser == null) {
                                   ShowToastDialog.closeLoader();
-                                  print("------>$value");
-                                  if (value == true) {
-                                    Get.offAll(DashBoardScreen());
-                                  }
-                                });
+                                  ShowToastDialog.showToast('Please verify your phone number again.'.tr);
+                                  Get.offAll(const LoginScreen());
+                                  return;
+                                }
+
+                                // First, exchange Firebase token for JWT (this creates the customer if it doesn't exist)
+                                final authResult = await AuthService.instance.exchangeFirebaseTokenForJWT(
+                                  userType: 'customer',
+                                  fullName: userModel.fullName,
+                                  email: userModel.email,
+                                  profilePic: userModel.profilePic,
+                                  phoneNumber: userModel.phoneNumber,
+                                  countryCode: userModel.countryCode,
+                                );
+                                
+                                // Verify token was saved before proceeding
+                                if (authResult == null) {
+                                  ShowToastDialog.closeLoader();
+                                  ShowToastDialog.showToast('Failed to authenticate. Please try again.'.tr);
+                                  return;
+                                }
+                                
+                                // Now update profile with additional info (user is now authenticated)
+                                final profileUpdated = await ApiRepository().updateProfile(userModel.toJson());
+                                
+                                if (profileUpdated) {
+                                  // Apply referral code after user is created and authenticated
+                                  final referralModel = ReferralModel(
+                                    referralBy: controller.referralCodeController.value.text.trim(),
+                                  );
+                                  await ApiRepository().addReferral(referralModel);
+                                  
+                                  ShowToastDialog.closeLoader();
+                                  Get.offAll(DashBoardScreen());
+                                } else {
+                                  ShowToastDialog.closeLoader();
+                                  ShowToastDialog.showToast('Failed to update profile. Please try again.'.tr);
+                                }
                               } else {
                                 ShowToastDialog.showLoader("Please wait".tr);
                                 UserModel userModel = controller.userModel.value;
@@ -310,29 +325,42 @@ class InformationScreen extends StatelessWidget {
                                 userModel.isActive = true;
                                 userModel.createdAt = DateTime.now();
 
-                                await ApiRepository().updateProfile(userModel.toJson()).then((value) async {
-                                  // Exchange Firebase token for JWT after user registration
-                                  if (value == true) {
-                                    final authResult = await AuthService.instance.exchangeFirebaseTokenForJWT(
-                                      userType: 'customer',
-                                      fullName: userModel.fullName,
-                                      email: userModel.email,
-                                      profilePic: userModel.profilePic,
-                                    );
-                                    
-                                    // Verify token was saved before proceeding
-                                    if (authResult == null) {
-                                      ShowToastDialog.closeLoader();
-                                      ShowToastDialog.showToast('Failed to authenticate. Please try again.'.tr);
-                                      return;
-                                    }
-                                  }
+                                // Verify Firebase user exists before proceeding
+                                final firebaseUser = FirebaseAuth.instance.currentUser;
+                                if (firebaseUser == null) {
                                   ShowToastDialog.closeLoader();
-                                  print("------>$value");
-                                  if (value == true) {
-                                    Get.offAll(DashBoardScreen());
-                                  }
-                                });
+                                  ShowToastDialog.showToast('Please verify your phone number again.'.tr);
+                                  Get.offAll(const LoginScreen());
+                                  return;
+                                }
+
+                                // First, exchange Firebase token for JWT (this creates the customer if it doesn't exist)
+                                final authResult = await AuthService.instance.exchangeFirebaseTokenForJWT(
+                                  userType: 'customer',
+                                  fullName: userModel.fullName,
+                                  email: userModel.email,
+                                  profilePic: userModel.profilePic,
+                                  phoneNumber: userModel.phoneNumber,
+                                  countryCode: userModel.countryCode,
+                                );
+                                
+                                // Verify token was saved before proceeding
+                                if (authResult == null) {
+                                  ShowToastDialog.closeLoader();
+                                  ShowToastDialog.showToast('Failed to authenticate. Please try again.'.tr);
+                                  return;
+                                }
+                                
+                                // Now update profile with additional info (user is now authenticated)
+                                final profileUpdated = await ApiRepository().updateProfile(userModel.toJson());
+                                
+                                if (profileUpdated) {
+                                  ShowToastDialog.closeLoader();
+                                  Get.offAll(DashBoardScreen());
+                                } else {
+                                  ShowToastDialog.closeLoader();
+                                  ShowToastDialog.showToast('Failed to update profile. Please try again.'.tr);
+                                }
                               }
                             }
                           },

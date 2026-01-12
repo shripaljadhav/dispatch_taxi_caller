@@ -1,16 +1,19 @@
 import 'dart:convert';
 import 'dart:developer';
 
+import 'package:driver/constant/constant.dart';
 import 'package:driver/model/driver_user_model.dart';
+import 'package:driver/utils/profile_image_helper.dart';
 import 'package:driver/model/intercity_order_model.dart';
 import 'package:driver/model/order_model.dart';
 import 'package:driver/model/user_model.dart';
 import 'package:driver/services/order_notification_handler.dart';
 import 'package:driver/ui/chat_screen/chat_screen.dart';
-import 'package:driver/ui/home_screens/order_map_screen.dart';
 import 'package:driver/ui/order_intercity_screen/complete_intecity_order_screen.dart';
 import 'package:driver/ui/order_screen/complete_order_screen.dart';
+import 'package:driver/ui/order_screen/order_screen.dart';
 import 'package:driver/services/api_repository.dart';
+import 'package:driver/services/api_service.dart';
 import 'package:driver/utils/ringtone_service.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -80,34 +83,69 @@ class NotificationService {
       FirebaseMessaging.onBackgroundMessage((message) => firebaseMessageBackgroundHandle(message));
     }
 
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
       log("::::::::::::onMessage (App in Foreground):::::::::::::::::");
       log("Message data: ${message.data}");
       
+      final type = message.data['type'];
+      
       // Check if it's a new ride order notification
       // Backend sends type: 'new_order' for new ride requests
-      if (message.data['type'] == "new_order" ||
-          message.data['type'] == "city_order" || 
-          message.data['type'] == "intercity_order" ||
-          message.data['type'] == "freight_order") {
+      if (type == "new_order" ||
+          type == "city_order" || 
+          type == "intercity_order" ||
+          type == "freight_order") {
         
-        log("🔔 New ride order received - playing sound and showing notification");
+        log("🔔 New ride order received - playing sound and showing bottom sheet");
         log("📦 Order ID: ${message.data['order_id']}");
         
-        // Play ringtone to alert driver
+        // Play ringtone to alert driver (continuous, like Uber)
+        // The ringtone will be managed by the bottom sheet once it appears
         RingtoneService.startRinging();
         
-        // Show notification banner (DO NOT auto-show bottom sheet)
-        // Driver must tap notification to see order details
+        // Show notification banner
         if (message.notification != null) {
           display(message);
         }
         
-        // Stop ringtone after 30 seconds (in case driver doesn't interact)
-        Future.delayed(const Duration(seconds: 30), () {
-          RingtoneService.stopRinging();
+        // Auto-show bottom sheet when notification arrives in foreground
+        // Delay slightly to ensure app context is ready
+        Future.delayed(const Duration(milliseconds: 800), () async {
+          try {
+            // Try to get context from GetX
+            final context = Get.context;
+            if (context != null && context.mounted) {
+              log("🎯 Auto-showing bottom sheet for new order notification");
+              await OrderNotificationHandler().handleNewOrderNotification(
+                context,
+                message.data,
+              );
+              // Bottom sheet will manage the ringtone now
+            } else {
+              log("⚠️  Context not available, will show when driver taps notification");
+              // If bottom sheet doesn't show, stop ringtone after 30 seconds
+              Future.delayed(const Duration(seconds: 30), () {
+                RingtoneService.stopRinging();
+              });
+            }
+          } catch (e) {
+            log("❌ Error showing bottom sheet: $e");
+            // If error, stop ringtone after 30 seconds
+            Future.delayed(const Duration(seconds: 30), () {
+              RingtoneService.stopRinging();
+            });
+          }
         });
-      } else {
+      } 
+      // Handle cash payment request notification
+      else if (type == "cash_payment_request") {
+        log("💰 [Notification] Cash payment request received (foreground)");
+        // Show local notification
+        if (message.notification != null) {
+          display(message);
+        }
+      }
+      else {
         // For other notifications, just display without ringing
         if (message.notification != null) {
           display(message);
@@ -142,7 +180,7 @@ class NotificationService {
         }
         // Handle payment complete notification
         else if (type == "city_order_payment_complete") {
-          OrderModel? orderModel = await ApiRepository().getOrderById(message.data['orderId']);
+          OrderModel? orderModel = await ApiRepository().getOrderById((message.data['orderId'] ?? message.data['order_id']).toString());
           Get.to(const CompleteOrderScreen(), arguments: {
             "orderModel": orderModel,
           });
@@ -152,21 +190,79 @@ class NotificationService {
             "orderModel": orderModel,
           });
         }
+        // Handle cash payment request notification
+        else if (type == "cash_payment_request") {
+          log("💰 [Notification] Cash payment request received");
+          
+          // Check if user is authenticated before navigating
+          final isLoggedIn = await ApiService.instance.isLoggedIn();
+          if (!isLoggedIn) {
+            log("⚠️ [Notification] User not authenticated, cannot navigate to order screen");
+            // Optionally show a message or redirect to login
+            return;
+          }
+          
+          final orderId = message.data['orderId'] ?? message.data['order_id'];
+          if (orderId != null) {
+            try {
+              OrderModel? orderModel = await ApiRepository().getOrderById(orderId.toString());
+              if (orderModel != null) {
+                // Navigate to CompleteOrderScreen to show payment confirmation button
+                Get.to(() => const CompleteOrderScreen(), arguments: {
+                  "orderModel": orderModel,
+                });
+              }
+            } catch (e) {
+              log("❌ [Notification] Error fetching order: $e");
+            }
+          }
+        }
         // Handle chat notification
         else if (type == "chat") {
-          UserModel? customer = await ApiRepository().getCustomer(message.data['customerId']);
+          // Support both snake_case and camelCase for orderId
+          final orderId = message.data['orderId'] ?? message.data['order_id'];
+          final customerId = message.data['customerId'] ?? message.data['customer_id'];
+          final senderId = message.data['senderId'] ?? message.data['sender_id'];
+          final senderType = message.data['senderType'] ?? message.data['sender_type'];
+          
+          log("💬 [Notification] Opening chat screen - orderId: $orderId, customerId: $customerId, senderId: $senderId, senderType: $senderType");
+          
+          // If customerId is not in notification, try to get it from the order
+          UserModel? customer;
+          if (customerId != null) {
+            customer = await ApiRepository().getCustomer(customerId);
+          } else if (orderId != null) {
+            // Try to get customer from order
+            try {
+              final order = await ApiRepository().getOrderById(orderId.toString());
+              if (order != null && order.userId != null) {
+                customer = await ApiRepository().getCustomer(order.userId!);
+              }
+            } catch (e) {
+              log("❌ [Notification] Error getting customer from order: $e");
+            }
+          }
+          
           DriverUserModel? driver = await ApiRepository().getCurrentDriver();
 
-          Get.to(ChatScreens(
-            driverId: driver!.id,
-            customerId: customer!.id,
-            customerName: customer.fullName,
-            customerProfileImage: customer.profilePic,
-            driverName: driver.fullName,
-            driverProfileImage: driver.profilePic,
-            orderId: message.data['orderId'],
-            token: customer.fcmToken,
-          ));
+          if (orderId != null && customer != null && driver != null) {
+            log("✅ [Notification] Navigating to chat screen");
+            // customer and driver are guaranteed non-null here due to the if condition
+            final nonNullCustomer = customer!;
+            final nonNullDriver = driver!;
+            Get.to(() => ChatScreens(
+              driverId: nonNullDriver.id,
+              customerId: nonNullCustomer.id,
+              customerName: nonNullCustomer.fullName,
+              customerProfileImage: ProfileImageHelper.normalize(nonNullCustomer.profilePic ?? ''),
+              driverName: nonNullDriver.fullName,
+              driverProfileImage: ProfileImageHelper.normalize(nonNullDriver.profilePic ?? ''),
+              orderId: orderId.toString(),
+              token: nonNullCustomer.fcmToken,
+            ));
+          } else {
+            log("❌ [Notification] Missing data for chat - orderId: $orderId, customer: ${customer != null}, driver: ${driver != null}");
+          }
         }
       }
     });
@@ -191,9 +287,29 @@ class NotificationService {
         'goRide-driver',
         description: 'Show United Cab Notification',
         importance: Importance.max,
+        enableVibration: true,
+        playSound: true,
       );
-      AndroidNotificationDetails notificationDetails =
-          AndroidNotificationDetails(channel.id, channel.name, channelDescription: 'your channel Description', importance: Importance.high, priority: Priority.high, ticker: 'ticker');
+      
+      // For new ride requests, use full-screen intent to bring app to foreground
+      final bool isNewRideRequest = message.data['type'] == 'new_order' ||
+                                     message.data['type'] == 'city_order' ||
+                                     message.data['type'] == 'intercity_order' ||
+                                     message.data['type'] == 'freight_order';
+      
+      AndroidNotificationDetails notificationDetails = AndroidNotificationDetails(
+        channel.id, 
+        channel.name, 
+        channelDescription: 'your channel Description', 
+        importance: isNewRideRequest ? Importance.max : Importance.high, 
+        priority: isNewRideRequest ? Priority.max : Priority.high, 
+        ticker: 'ticker',
+        fullScreenIntent: isNewRideRequest, // Bring app to foreground for new ride requests
+        category: AndroidNotificationCategory.call, // Treat as call for high priority
+        visibility: NotificationVisibility.public,
+        enableVibration: true,
+        playSound: true,
+      );
       const DarwinNotificationDetails darwinNotificationDetails = DarwinNotificationDetails(presentAlert: true, presentBadge: true, presentSound: true);
       NotificationDetails notificationDetailsBoth = NotificationDetails(android: notificationDetails, iOS: darwinNotificationDetails);
       await FlutterLocalNotificationsPlugin().show(

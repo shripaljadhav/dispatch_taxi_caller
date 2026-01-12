@@ -21,7 +21,26 @@ class OnBoardingScreen extends StatelessWidget {
           backgroundColor: Theme.of(context).colorScheme.background,
           body: controller.isLoading.value
               ? Constant.loader()
-              : Stack(
+              : controller.onBoardingList.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Text('No onboarding data available'),
+                          const SizedBox(height: 20),
+                          ButtonThem.buildButton(
+                            context,
+                            title: 'Get started'.tr,
+                            btnRadius: 30,
+                            onPress: () {
+                              Preferences.setBoolean(Preferences.isFinishOnBoardingKey, true);
+                              Get.offAll(const LoginScreen());
+                            },
+                          ),
+                        ],
+                      ),
+                    )
+                  : Stack(
                   children: [
                     controller.selectedPageIndex.value == 0
                         ? Image.asset("assets/images/onboarding_1.png")
@@ -36,7 +55,9 @@ class OnBoardingScreen extends StatelessWidget {
                           flex: 3,
                           child: PageView.builder(
                               controller: controller.pageController,
-                              onPageChanged: controller.selectedPageIndex.call,
+                              onPageChanged: (index) {
+                                controller.selectedPageIndex.value = index;
+                              },
                               itemCount: controller.onBoardingList.length,
                               itemBuilder: (context, index) {
                                 return Column(
@@ -84,11 +105,12 @@ class OnBoardingScreen extends StatelessWidget {
                         Expanded(
                             child: Column(
                           children: [
-                            controller.selectedPageIndex.value == 2
-                                ? SizedBox()
+                            controller.onBoardingList.isEmpty || controller.selectedPageIndex.value >= (controller.onBoardingList.length - 1)
+                                ? const SizedBox()
                                 : InkWell(
                                     onTap: () {
-                                      controller.pageController.jumpToPage(2);
+                                      final lastIndex = controller.onBoardingList.length > 0 ? controller.onBoardingList.length - 1 : 0;
+                                      controller.pageController.jumpToPage(lastIndex);
                                     },
                                     child: Text(
                                       'skip'.tr,
@@ -113,14 +135,20 @@ class OnBoardingScreen extends StatelessWidget {
                             ),
                             ButtonThem.buildButton(
                               context,
-                              title: controller.selectedPageIndex.value == 2 ? 'Get started'.tr : 'Next'.tr,
+                              title: controller.onBoardingList.isEmpty || controller.selectedPageIndex.value >= (controller.onBoardingList.length - 1) 
+                                  ? 'Get started'.tr 
+                                  : 'Next'.tr,
                               btnRadius: 30,
                               onPress: () {
-                                if (controller.selectedPageIndex.value == 2) {
+                                final lastIndex = controller.onBoardingList.length > 0 ? controller.onBoardingList.length - 1 : 0;
+                                if (controller.selectedPageIndex.value >= lastIndex) {
                                   Preferences.setBoolean(Preferences.isFinishOnBoardingKey, true);
                                   Get.offAll(const LoginScreen());
                                 } else {
-                                  controller.pageController.jumpToPage(controller.selectedPageIndex.value + 1);
+                                  final nextIndex = controller.selectedPageIndex.value + 1;
+                                  if (nextIndex < controller.onBoardingList.length) {
+                                    controller.pageController.jumpToPage(nextIndex);
+                                  }
                                 }
                               },
                             ),

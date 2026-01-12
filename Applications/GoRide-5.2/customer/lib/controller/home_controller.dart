@@ -302,24 +302,37 @@ class HomeController extends GetxController {
       if (response.success && response.data != null) {
         // Convert API response to DriverUserModel
         nearbyDrivers.value = (response.data as List).map((driverData) {
+          // Extract location from current_latitude/current_longitude (API format)
+          // or from nested location object (if present)
+          Map<String, dynamic>? locationData;
+          if (driverData['current_latitude'] != null && driverData['current_longitude'] != null) {
+            // API returns current_latitude and current_longitude directly
+            locationData = {
+              'latitude': driverData['current_latitude']?.toString(),
+              'longitude': driverData['current_longitude']?.toString(),
+            };
+          } else if (driverData['location'] != null) {
+            // Fallback: nested location object
+            locationData = {
+              'latitude': driverData['location']['latitude']?.toString(),
+              'longitude': driverData['location']['longitude']?.toString(),
+            };
+          }
+          
           return DriverUserModel.fromJson({
             'id': driverData['id']?.toString(),
-            'id': driverData['firebase_id']?.toString(), // Use id (camelCase)
-            'firebase_id': driverData['firebase_id']
-                ?.toString(), // Also support snake_case
+            'firebase_id': driverData['firebase_id']?.toString(),
             'fullName': driverData['full_name']?.toString(),
             'phoneNumber': driverData['phone_number']?.toString(),
+            'countryCode': driverData['country_code']?.toString(),
+            'email': driverData['email']?.toString(),
             'profilePic': driverData['profile_pic']?.toString() ?? '',
-            'isOnline': driverData['is_online'] == true,
+            'isOnline': driverData['is_online'] == 1 || driverData['is_online'] == true,
             'serviceId': driverData['service_id']?.toString(),
-            'rotation': driverData['rotation']?.toString() ?? '0.0',
-            'location': driverData['location'] != null
-                ? {
-                    'latitude': driverData['location']['latitude']?.toString(),
-                    'longitude':
-                        driverData['location']['longitude']?.toString(),
-                  }
-                : null,
+            'rotation': driverData['rotation']?.toString() ?? 
+                       driverData['bearing']?.toString() ?? 
+                       '0.0',
+            'location': locationData,
             'vehicleInformation': driverData['vehicle'] != null
                 ? {
                     'vehicleNumber': driverData['vehicle']
@@ -333,6 +346,7 @@ class HomeController extends GetxController {
                         '0',
                   }
                 : null,
+            'distance_km': driverData['distance_km']?.toString(),
           });
         }).where((driver) {
           return driver.isOnline == true &&

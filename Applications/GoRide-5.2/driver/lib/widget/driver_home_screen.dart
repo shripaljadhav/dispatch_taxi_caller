@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'dart:async';
+import '../services/api_repository.dart';
+import '../model/order_model.dart';
 import 'new_ride_bottom_sheet.dart';
 
 /// Redesigned Driver Home Screen - Ola/Uber Style
@@ -15,7 +17,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   GoogleMapController? _mapController;
   bool _isOnline = false;
   Timer? _nearbyOrdersTimer;
-  List<Order> _nearbyOrders = [];
+  List<OrderModel> _nearbyOrders = [];
   bool _isLoading = false;
   
   // Stats
@@ -56,11 +58,12 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     setState(() => _isLoading = true);
     
     try {
-      // TODO: Call API
       final currentLocation = await _getCurrentLocation();
-      final orders = await ApiService.getNearbyOrders(
+      final api = ApiRepository();
+      final orders = await api.getNearbyOrders(
         latitude: currentLocation.latitude,
         longitude: currentLocation.longitude,
+        serviceId: 0, // TODO: Get actual service ID
       );
       
       // Check for new orders
@@ -80,7 +83,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     }
   }
 
-  void _showNewRideNotification(Order order) {
+  void _showNewRideNotification(OrderModel order) {
     showNewRideBottomSheet(
       context: context,
       order: order,
@@ -89,18 +92,19 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     );
   }
 
-  Future<void> _acceptOrder(Order order) async {
+  Future<void> _acceptOrder(OrderModel order) async {
     final currentLocation = await _getCurrentLocation();
-    
-    await ApiService.acceptOrder(
-      orderId: order.id,
+    final api = ApiRepository();
+    await api.acceptOrder(
+      orderId: order.id.toString(),
       driverLatitude: currentLocation.latitude,
       driverLongitude: currentLocation.longitude,
     );
   }
 
-  Future<void> _rejectOrder(Order order) async {
-    await ApiService.rejectOrder(orderId: order.id);
+  Future<void> _rejectOrder(OrderModel order) async {
+    final api = ApiRepository();
+    await api.rejectOrder(orderId: order.id.toString());
   }
 
   Future<LatLng> _getCurrentLocation() async {
@@ -120,8 +124,9 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       _showSnackBar('You are now offline', Colors.orange);
     }
     
-    // TODO: Update status on server
-    await ApiService.updateOnlineStatus(_isOnline);
+    // Update status on server
+    final api = ApiRepository();
+    await api.updateOnlineStatus(_isOnline);
   }
 
   void _showSnackBar(String message, Color color) {

@@ -1,0 +1,1879 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Order;
+use App\Models\IntercityOrder;
+use App\Models\Customer;
+use App\Models\Driver;
+use App\Models\Service;
+use App\Models\Zone;
+use App\Models\CorporateDiscount;
+use App\Models\OrderAutoRejectSetting;
+use App\Services\TariffService;
+use App\Services\WaitTimeService;
+use App\Services\HoldChargeService;
+use App\Services\CancellationPenaltyService;
+use App\Services\WhatsAppNotificationService;
+use App\Services\NotificationService;
+use App\Events\OrderCreated;
+use App\Events\OrderUpdated;
+use App\Jobs\AutoRejectOrderJob;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+
+/**
+ * @OA\Tag(
+ *     name="Orders",
+ *     description="API endpoints for order and ride management"
+ * )
+ */
+class OrderController extends Controller
+{
+    protected $tariffService;
+    protected $whatsAppService;
+    protected $notificationService;
+
+    public function __construct(
+        TariffService $tariffService,
+        WhatsAppNotificationService $whatsAppService,
+        NotificationService $notificationService
+    ) {
+        $this->tariffService = $tariffService;
+        $this->whatsAppService = $whatsAppService;
+        $this->notificationService = $notificationService;
+    }
+
+    /**
+     * @OA\Get(
+     *     path="/orders",
+     *     summary="Get list of orders",
+     *     description="Retrieves a paginated list of orders with optional filtering by customer, driver, status, service, zone, and payment details",
+     *     tags={"Orders"},
+     *     security={{"bearerAuth": {}}},
+     *     @OA\Parameter(
+     *         name="customer_id",
+     *         in="query",
+     *         description="Filter by customer ID (MySQL ID or Firebase ID)",
+     *         required=false,
+     *         @OA\Schema(type="string")
+     *     ),
+     *     @OA\Parameter(
+     *         name="driver_id",
+     *         in="query",
+     *         description="Filter by driver ID (MySQL ID or Firebase ID)",
+     *         required=false,
+     *         @OA\Schema(type="string")
+     *     ),
+     *     @OA\Parameter(
+     *         name="status",
+     *         in="query",
+     *         description="Filter by order status (comma-separated for multiple)",
+     *         required=false,
+     *         @OA\Schema(type="string", example="pending,accepted")
+     *     ),
+     *     @OA\Parameter(
+     *         name="service_id",
+     *         in="query",
+     *         description="Filter by service ID",
+     *         required=false,
+     *         @OA\Schema(type="integer")
+     *     ),
+     *     @OA\Parameter(
+     *         name="zone_id",
+     *         in="query",
+     *         description="Filter by zone ID",
+     *         required=false,
+     *         @OA\Schema(type="integer")
+     *     ),
+     *     @OA\Parameter(
+     *         name="payment_status",
+     *         in="query",
+     *         description="Filter by payment status",
+     *         required=false,
+     *         @OA\Schema(type="string")
+     *     ),
+     *     @OA\Parameter(
+     *         name="payment_type",
+     *         in="query",
+     *         description="Filter by payment type",
+     *         required=false,
+     *         @OA\Schema(type="string")
+     *     ),
+     *     @OA\Parameter(
+     *         name="per_page",
+     *         in="query",
+     *         description="Number of items per page (max 100)",
+     *         required=false,
+     *         @OA\Schema(type="integer", default=15, maximum=100)
+     *     ),
+     *     @OA\Parameter(
+     *         name="page",
+     *         in="query",
+     *         description="Page number",
+     *         required=false,
+     *         @OA\Schema(type="integer", default=1)
+     *     ),
+     *     @OA\Response(
+     *         response=200,
+     *         description="Orders retrieved successfully",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="data", type="array", @OA\Items(type="object")),
+     *             @OA\Property(property="pagination", type="object")
+     *         )
+     *     )
+     * )
+     */
+    public function index(Request $request)
+    {
+        try {
+            $query = Order::with(['customer', 'driver', 'service', 'zone', 'vehicleType']);
+
+            // Filter by customer (handle both MySQL ID and Firebase ID)
+            if ($request->has('customer_id')) {
+                $customerId = $request->get('customer_id');
+                // Check if it's a Firebase ID (non-numeric string) or MySQL ID (numeric)
+                if (is_numeric($customerId)) {
+                    $query->where('customer_id', $customerId);
+                } else {
+                    // It's a Firebase ID, find the customer first
+                    $customer = \App\Models\Customer::where('firebase_id', $customerId)->first();
+                    if ($customer) {
+                        $query->where('customer_id', $customer->id);
+                    } else {
+                        // Customer not found, return empty result
+                        $query->where('customer_id', -1);
+                    }
+                }
+            }
+
+            // Filter by driver (handle both MySQL ID and Firebase ID)
+            if ($request->has('driver_id')) {
+                $driverId = $request->get('driver_id');
+                // Use numeric ID directly
+                $query->where('driver_id', (int) $driverId);
+            }
+
+            // Filter by status (can be comma-separated list)
+            if ($request->has('status')) {
+                $statuses = explode(',', $request->get('status'));
+                $statuses = array_map('trim', $statuses);
+                if (count($statuses) > 1) {
+                    $query->whereIn('status', $statuses);
+                } else {
+                    $query->where('status', $statuses[0]);
+                }
+                
+                // Always exclude cancelled orders unless explicitly requested
+                // Check if cancelled status is NOT in the requested statuses
+                $cancelledStatuses = ['Ride Canceled', 'Ride Cancelled', 'Cancelled', 'Canceled'];
+                $hasCancelledStatus = false;
+                foreach ($statuses as $status) {
+                    if (in_array($status, $cancelledStatuses) || stripos($status, 'cancel') !== false) {
+                        $hasCancelledStatus = true;
+                        break;
+                    }
+                }
+                
+                // If cancelled status is not explicitly requested, exclude all cancelled orders
+                if (!$hasCancelledStatus) {
+                    $query->whereNotIn('status', $cancelledStatuses);
+                }
+            } else {
+                // If no status filter, exclude cancelled orders by default
+                $query->whereNotIn('status', ['Ride Canceled', 'Ride Cancelled', 'Cancelled', 'Canceled']);
+            }
+
+            // Filter by service
+            if ($request->has('service_id')) {
+                $query->where('service_id', $request->get('service_id'));
+            }
+
+            // Filter by zone
+            if ($request->has('zone_id')) {
+                $query->where('zone_id', $request->get('zone_id'));
+            }
+
+            // Filter by payment status
+            if ($request->has('payment_status')) {
+                $query->where('payment_status', $request->get('payment_status'));
+            }
+
+            // Filter by payment type
+            if ($request->has('payment_type')) {
+                $query->where('payment_type', $request->get('payment_type'));
+            }
+
+            // Filter by date range
+            if ($request->has('date_from')) {
+                $query->whereDate('created_at', '>=', $request->get('date_from'));
+            }
+            if ($request->has('date_to')) {
+                $query->whereDate('created_at', '<=', $request->get('date_to'));
+            }
+
+            // Search by order ID
+            if ($request->has('order_id')) {
+                $query->where('order_id', 'like', "%{$request->get('order_id')}%");
+            }
+
+            // Sort
+            $sortBy = $request->get('sort_by', 'created_at');
+            $sortOrder = $request->get('sort_order', 'desc');
+            $query->orderBy($sortBy, $sortOrder);
+
+            // Pagination
+            $perPage = min($request->get('per_page', 15), 100);
+            $orders = $query->paginate($perPage);
+
+            return response()->json([
+                'success' => true,
+                'data' => $orders->items(),
+                'pagination' => [
+                    'current_page' => $orders->currentPage(),
+                    'last_page' => $orders->lastPage(),
+                    'per_page' => $orders->perPage(),
+                    'total' => $orders->total(),
+                ],
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error fetching orders', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch orders',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * @OA\Post(
+     *     path="/orders",
+     *     summary="Create a new ride order",
+     *     description="Creates a new order with automatic fare calculation, Firebase sync, driver notifications, and WhatsApp confirmation",
+     *     tags={"Orders"},
+     *     security={{"bearerAuth": {}}},
+     *     @OA\RequestBody(
+     *         required=true,
+     *         @OA\JsonContent(
+     *             required={"service_id", "source_latitude", "source_longitude", "source_address", "destination_latitude", "destination_longitude", "destination_address"},
+     *             @OA\Property(property="service_id", type="integer", example=5, description="Service ID (e.g., 5 for Standard Ride)"),
+     *             @OA\Property(property="source_latitude", type="number", format="float", example=40.7128, description="Pickup latitude"),
+     *             @OA\Property(property="source_longitude", type="number", format="float", example=-74.0060, description="Pickup longitude"),
+     *             @OA\Property(property="source_address", type="string", example="123 Main St, New York, NY", description="Pickup address"),
+     *             @OA\Property(property="destination_latitude", type="number", format="float", example=40.7589, description="Destination latitude"),
+     *             @OA\Property(property="destination_longitude", type="number", format="float", example=-73.9851, description="Destination longitude"),
+     *             @OA\Property(property="destination_address", type="string", example="456 Broadway, New York, NY", description="Destination address"),
+     *             @OA\Property(property="zone_id", type="integer", example=1, description="Zone ID (optional, auto-detected if not provided)"),
+     *             @OA\Property(property="distance", type="number", format="float", example=5.2, description="Route distance in km"),
+     *             @OA\Property(property="duration", type="integer", example=900, description="Route duration in seconds"),
+     *             @OA\Property(property="payment_type", type="string", enum={"cash", "card", "wallet", "upi", "other"}, example="cash", description="Payment type"),
+     *             @OA\Property(property="is_scheduled", type="boolean", example=false, description="Whether this is a scheduled ride"),
+     *             @OA\Property(property="scheduled_at", type="string", format="date-time", example="2024-01-15T10:00:00Z", description="Scheduled ride time")
+     *         )
+     *     ),
+     *     @OA\Response(
+     *         response=201,
+     *         description="Order created successfully",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="message", type="string", example="Order created successfully"),
+     *             @OA\Property(property="data", type="object", description="Order object")
+     *         )
+     *     ),
+     *     @OA\Response(response=422, description="Validation failed"),
+     *     @OA\Response(response=500, description="Server error")
+     * )
+     * 
+     * @response 201 {
+     *   "success": true,
+     *   "message": "Order created successfully",
+     *   "data": {
+     *     "id": 36,
+     *     "order_id": "ORDB81RSIHOP3",
+     *     "status": "Ride Placed",
+     *     "final_rate": "76.57",
+     *     "customer": {...},
+     *     "service": {...}
+     *   }
+     * }
+     * @response 422 {
+     *   "success": false,
+     *   "message": "Validation failed",
+     *   "errors": {...}
+     * }
+     */
+    public function store(Request $request)
+    {
+        // Handle customer_id - can be MySQL ID or Firebase ID
+        $customerId = $request->get('customer_id');
+        $customer = null;
+        // Use numeric ID directly
+        $customer = Customer::find((int) $customerId);
+        
+        if (!$customer) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Customer not found',
+                'errors' => ['customer_id' => ['The selected customer is invalid.']],
+            ], 422);
+        }
+        
+        // Replace customer_id with MySQL ID for validation
+        $request->merge(['customer_id' => $customer->id]);
+        
+        // Handle zone_id - use numeric ID directly
+        $zoneId = $request->get('zone_id');
+        $zone = null;
+        if ($zoneId) {
+            $zone = Zone::find((int) $zoneId);
+            
+            if ($zone) {
+                $request->merge(['zone_id' => $zone->id]);
+            } else {
+                // Zone not found, but it's nullable so we can continue without it
+                $request->merge(['zone_id' => null]);
+            }
+        }
+        
+        $validator = Validator::make($request->all(), [
+            'customer_id' => 'required|exists:customers,id',
+            'service_id' => 'required|exists:services,id',
+            'zone_id' => 'nullable|exists:zones,id',
+            'vehicle_type_id' => 'nullable|exists:vehicle_types,id',
+            'source_latitude' => 'required|numeric|between:-90,90',
+            'source_longitude' => 'required|numeric|between:-180,180',
+            'source_address' => 'required|string|max:500',
+            'destination_latitude' => 'required|numeric|between:-90,90',
+            'destination_longitude' => 'required|numeric|between:-180,180',
+            'destination_address' => 'required|string|max:500',
+            'distance' => 'nullable|numeric|min:0',
+            'duration' => 'nullable|integer|min:0',
+            'distance_type' => 'nullable|string|in:km,miles',
+            'offer_rate' => 'nullable|numeric|min:0',
+            'final_rate' => 'nullable|numeric|min:0',
+            'admin_commission' => 'nullable|numeric|min:0',
+            'tax_list' => 'nullable|array',
+            'ac_non_ac_charges' => 'nullable|numeric|min:0',
+            'is_ac_selected' => 'nullable|boolean',
+            'payment_type' => 'nullable|string|in:cash,card,wallet,upi,other',
+            'payment_status' => 'nullable', // Accepts string or boolean, will be converted to integer (0=pending, 1=paid)
+            'status' => 'nullable|string|in:Ride Placed,Ride Active,Driver Accepted,Driver Arrived,Ride Started,Ride Completed,Ride Canceled,Ride Rejected',
+            'scheduled_at' => 'nullable|date',
+            'is_scheduled' => 'nullable|boolean',
+            'driver_id' => 'nullable|exists:drivers,id',
+            'firebase_id' => 'nullable|string|max:255|unique:orders,firebase_id',
+            'booked_for' => 'nullable|array',
+            'booked_for.name' => 'nullable|string|max:255',
+            'booked_for.phone' => 'nullable|string|max:20',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $data = $validator->validated();
+            
+            // Ensure customer_id is MySQL ID (not Firebase ID)
+            $data['customer_id'] = $customer->id;
+            
+            // Ensure zone_id is MySQL ID (not Firebase ID) if zone was found
+            if ($zone) {
+                $data['zone_id'] = $zone->id;
+            } else {
+                // Zone not found from request - try to find from location
+                $data['zone_id'] = $this->findZoneFromLocation(
+                    $data['source_latitude'] ?? null,
+                    $data['source_longitude'] ?? null,
+                    $customer->tenant_id ?? null
+                );
+            }
+            
+            // Generate order ID if not provided
+            if (!isset($data['order_id'])) {
+                $data['order_id'] = 'ORD' . strtoupper(Str::random(10));
+            }
+
+            // Map source_address to source_location_name if needed
+            if (isset($data['source_address']) && !isset($data['source_location_name'])) {
+                $data['source_location_name'] = $data['source_address'];
+            }
+            
+            // Map destination_address to destination_location_name if needed
+            if (isset($data['destination_address']) && !isset($data['destination_location_name'])) {
+                $data['destination_location_name'] = $data['destination_address'];
+            }
+            
+            // Set default values
+            $data['status'] = $data['status'] ?? 'Ride Placed';
+            
+            // payment_status is tinyint(1) - boolean/integer, not string
+            // Convert string values to boolean: 'pending' = false (0), 'paid' = true (1)
+            if (isset($data['payment_status'])) {
+                if (is_string($data['payment_status'])) {
+                    $data['payment_status'] = in_array(strtolower($data['payment_status']), ['paid', '1', 'true']) ? 1 : 0;
+                } else {
+                    $data['payment_status'] = (bool) $data['payment_status'] ? 1 : 0;
+                }
+            } else {
+                $data['payment_status'] = 0; // Default: pending (0 = false)
+            }
+            
+            $data['distance'] = $data['distance'] ?? 0;
+            $data['duration'] = $data['duration'] ?? 0;
+            $data['distance_type'] = $data['distance_type'] ?? 'km'; // Default to 'km' if not provided
+            $data['offer_rate'] = $data['offer_rate'] ?? 0;
+            $data['final_rate'] = $data['final_rate'] ?? 0;
+            $data['admin_commission'] = $data['admin_commission'] ?? 0;
+            $data['ac_non_ac_charges'] = $data['ac_non_ac_charges'] ?? 0;
+            $data['is_ac_selected'] = $data['is_ac_selected'] ?? false;
+            $data['is_scheduled'] = $data['is_scheduled'] ?? false;
+            $data['otp_verified'] = false;
+            $data['accepted_driver_ids'] = [];
+            $data['rejected_driver_ids'] = [];
+
+            // Generate OTP
+            $data['otp'] = str_pad(rand(0, 9999), 4, '0', STR_PAD_LEFT);
+
+            // Use fare from mobile app if provided (offer_rate or final_rate), otherwise calculate
+            $distance = $data['distance'] ?? 0;
+            $duration = $data['duration'] ?? 0;
+            $waitingTime = 0; // Can be calculated later if needed
+            
+            // Check if mobile app sent a calculated fare
+            $mobileCalculatedFare = null;
+            if (isset($data['offer_rate']) && $data['offer_rate'] > 0) {
+                $mobileCalculatedFare = $data['offer_rate'];
+            } elseif (isset($data['final_rate']) && $data['final_rate'] > 0) {
+                $mobileCalculatedFare = $data['final_rate'];
+            }
+            
+            // If mobile app sent a fare, use it as the base; otherwise calculate
+            $originalFare = 0;
+            if ($mobileCalculatedFare !== null) {
+                // Use mobile-calculated fare (includes all charges: base, distance, duration, AC, tax, discount)
+                $originalFare = $mobileCalculatedFare;
+                $data['final_rate'] = $originalFare;
+                $data['offer_rate'] = $originalFare;
+            } else {
+                // Calculate fare using TariffService (if tariff exists) or Service pricing
+                $fareCalculation = null;
+                if (isset($data['service_id']) && isset($data['zone_id'])) {
+                    $orderData = [
+                        'tenant_id' => $data['tenant_id'] ?? null,
+                        'zone_id' => $data['zone_id'],
+                        'service_id' => $data['service_id'],
+                        'vehicle_type_id' => $data['vehicle_type_id'] ?? null,
+                    ];
+                    $fareCalculation = $this->tariffService->calculateOrderFare($orderData, $distance, $duration, $waitingTime);
+                }
+                
+                // If tariff calculation succeeded, use it; otherwise use Service pricing
+                if ($fareCalculation) {
+                    $originalFare = $fareCalculation['total'];
+                    $data['final_rate'] = $originalFare;
+                    $data['offer_rate'] = $originalFare; // Set offer rate same as final rate
+                } else {
+                    // Fallback to Service pricing (existing logic)
+                    if (isset($data['service_id'])) {
+                        $service = Service::find($data['service_id']);
+                        if ($service) {
+                            $baseFare = $service->basic_fare_charge ?? 0;
+                            $baseDistance = $service->basic_fare ?? 0;
+                            $perKm = $service->per_km_charge ?? 0;
+                            $perMinute = $service->per_minute_charge ?? 0;
+                            
+                            // Calculate fare based on base distance logic
+                            if ($distance <= $baseDistance) {
+                                $originalFare = $baseFare + ($duration * $perMinute);
+                            } else {
+                                $extraDistance = $distance - $baseDistance;
+                                $originalFare = $baseFare + ($extraDistance * $perKm) + ($duration * $perMinute);
+                            }
+                            $data['final_rate'] = $originalFare;
+                            $data['offer_rate'] = $originalFare;
+                        }
+                    }
+                }
+            }
+
+            // Apply corporate discount if customer has corporate account
+            $corporateDiscountAmount = 0;
+            $corporateDiscountId = null;
+            if (isset($data['customer_id']) && $originalFare > 0) {
+                // Find customer - could be numeric ID or Firebase ID
+                $customer = null;
+                $customerIdParam = $data['customer_id'];
+                // Use numeric ID directly
+                $customer = Customer::with('corporateAccount')->find((int) $customerIdParam);
+                
+                if ($customer && $customer->corporate_account_id) {
+                    $corporateAccountId = $customer->corporate_account_id;
+                    $tenantId = $data['tenant_id'] ?? $customer->tenant_id;
+                    
+                    // Find applicable corporate discount
+                    $discounts = CorporateDiscount::active()
+                        ->where(function($q) use ($tenantId) {
+                            if ($tenantId) {
+                                $q->where('tenant_id', $tenantId);
+                            } else {
+                                $q->whereNull('tenant_id');
+                            }
+                        })
+                        ->where(function($q) use ($corporateAccountId) {
+                            $q->whereNull('corporate_account_id')
+                              ->orWhere('corporate_account_id', $corporateAccountId);
+                        })
+                        ->orderBy('discount_value', 'desc')
+                        ->get();
+                    
+                    $bestDiscount = null;
+                    $maxDiscountAmount = 0;
+                    
+                    foreach ($discounts as $discount) {
+                        $discountAmount = $discount->calculateDiscount($originalFare);
+                        if ($discountAmount > $maxDiscountAmount) {
+                            $maxDiscountAmount = $discountAmount;
+                            $bestDiscount = $discount;
+                        }
+                    }
+                    
+                    if ($bestDiscount) {
+                        $corporateDiscountAmount = $maxDiscountAmount;
+                        $corporateDiscountId = $bestDiscount->id;
+                        $data['original_fare'] = $originalFare;
+                        $data['corporate_discount_id'] = $corporateDiscountId;
+                        $data['corporate_discount_amount'] = $corporateDiscountAmount;
+                        $data['final_rate'] = $originalFare - $corporateDiscountAmount;
+                        $data['offer_rate'] = $data['final_rate'];
+                    }
+                }
+            }
+
+            // Load service and zone data for storage
+            if (isset($data['service_id'])) {
+                $service = Service::find($data['service_id']);
+                if ($service) {
+                    $data['service_data'] = [
+                        'id' => $service->id,
+                        'title' => $service->title_translations ?? $service->title,
+                        'basic_fare' => $service->basic_fare ?? 0,
+                        'basic_fare_charge' => $service->basic_fare_charge ?? 0,
+                        'per_km_charge' => $service->per_km_charge ?? 0,
+                        'per_minute_charge' => $service->per_minute_charge ?? 0,
+                    ];
+                }
+            }
+
+            if (isset($data['zone_id'])) {
+                $zone = Zone::find($data['zone_id']);
+                if ($zone) {
+                    $data['zone_data'] = [
+                        'id' => $zone->id,
+                        'name' => $zone->name_translations ?? $zone->name,
+                    ];
+                }
+            }
+
+            // Use DualWriteService to create and sync to Firebase
+            $order = // Removed dualWriteService - using direct Eloquent($data);
+            
+            // Schedule auto-reject job as a fallback (only cancels if no drivers available after extended period)
+            // Per-driver timeout (30 seconds) is handled by frontend when driver receives notification
+            if ($order->status === 'Ride Placed') {
+                // Schedule a long timeout (e.g., 5 minutes) as a fallback to cancel order if no drivers available
+                // This is much longer than per-driver timeout (30 seconds) to allow multiple reassignment attempts
+                $fallbackTimeout = 300; // 5 minutes - only cancels if no drivers available after this time
+                AutoRejectOrderJob::dispatch($order->id)
+                    ->delay(now()->addSeconds($fallbackTimeout));
+                
+                Log::info('Order created, fallback auto-reject scheduled (only if no drivers available)', [
+                    'order_id' => $order->id,
+                    'fallback_timeout_seconds' => $fallbackTimeout,
+                    'note' => 'Per-driver timeout (30s) is handled by frontend',
+                ]);
+            }
+
+            // Broadcast order created event (optional - only if Pusher is available)
+            try {
+                // Check if Pusher class exists before broadcasting
+                if (class_exists(\Pusher\Pusher::class) && config('broadcasting.default') !== 'null') {
+                    event(new OrderCreated($order));
+                }
+            } catch (\Exception $e) {
+                Log::warning('Failed to broadcast OrderCreated event', [
+                    'order_id' => $order->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            // Send WhatsApp notification for ride confirmation
+            try {
+                $this->whatsAppService->sendRideConfirmation($order);
+            } catch (\Exception $e) {
+                Log::warning('Failed to send WhatsApp ride confirmation', [
+                    'order_id' => $order->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            // Notify nearby drivers about new order
+            try {
+                $this->notifyNearbyDrivers($order);
+            } catch (\Exception $e) {
+                Log::warning('Failed to notify nearby drivers', [
+                    'order_id' => $order->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Order created successfully',
+                'data' => $order->load(['customer', 'driver', 'service', 'zone']),
+            ], 201);
+        } catch (\Exception $e) {
+            Log::error('Error creating order', [
+                'error' => $e->getMessage(),
+                'data' => $request->all(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to create order',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * @OA\Get(
+     *     path="/orders/{id}",
+     *     summary="Get order by ID",
+     *     description="Retrieves a single order by its ID (supports both MySQL ID and Firebase ID)",
+     *     tags={"Orders"},
+     *     security={{"bearerAuth": {}}},
+     *     @OA\Parameter(
+     *         name="id",
+     *         in="path",
+     *         required=true,
+     *         description="Order ID (MySQL ID, Firebase ID, or order_id)",
+     *         @OA\Schema(type="string")
+     *     ),
+     *     @OA\Response(
+     *         response=200,
+     *         description="Order retrieved successfully",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="data", type="object", description="Order object with relations")
+     *         )
+     *     ),
+     *     @OA\Response(response=404, description="Order not found")
+     * )
+     */
+    public function show($id)
+    {
+        try {
+            // Try to find by MySQL ID first
+            $order = null;
+            if (is_numeric($id)) {
+                $order = Order::with(['customer', 'driver', 'service', 'zone', 'vehicleType'])
+                    ->find($id);
+            }
+            
+            // If not found, try order_id
+            if (!$order) {
+                $order = Order::with(['customer', 'driver', 'service', 'zone', 'vehicleType'])
+                    ->where('order_id', $id)
+                    ->first();
+            }
+            
+            if (!$order) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Order not found',
+                ], 404);
+            }
+
+            return response()->json([
+                'success' => true,
+                'data' => $order,
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error fetching order', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch order',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Update the specified order.
+     * 
+     * PUT /api/orders/{id}
+     */
+    public function update(Request $request, $id)
+    {
+        $order = Order::findOrFail($id);
+
+        $validator = Validator::make($request->all(), [
+            'customer_id' => 'sometimes|exists:customers,id',
+            'driver_id' => 'nullable|exists:drivers,id',
+            'service_id' => 'sometimes|exists:services,id',
+            'zone_id' => 'nullable|exists:zones,id',
+            'vehicle_type_id' => 'nullable|exists:vehicle_types,id',
+            'source_latitude' => 'sometimes|numeric|between:-90,90',
+            'source_longitude' => 'sometimes|numeric|between:-180,180',
+            'source_address' => 'sometimes|string|max:500',
+            'destination_latitude' => 'sometimes|numeric|between:-90,90',
+            'destination_longitude' => 'sometimes|numeric|between:-180,180',
+            'destination_address' => 'sometimes|string|max:500',
+            'distance' => 'nullable|numeric|min:0',
+            'duration' => 'nullable|integer|min:0',
+            'distance_type' => 'nullable|string|in:km,miles',
+            'offer_rate' => 'nullable|numeric|min:0',
+            'final_rate' => 'nullable|numeric|min:0',
+            'admin_commission' => 'nullable|numeric|min:0',
+            'tax_list' => 'nullable|array',
+            'ac_non_ac_charges' => 'nullable|numeric|min:0',
+            'is_ac_selected' => 'nullable|boolean',
+            'payment_type' => 'nullable|string|in:cash,card,wallet,upi,other',
+            'payment_status' => 'nullable', // Accepts string or boolean, will be converted to integer (0=pending, 1=paid)
+            'status' => 'nullable|string|in:Ride Placed,Ride Active,Driver Accepted,Driver Arrived,Ride Started,Ride Completed,Ride Canceled,Ride Rejected',
+            'otp' => 'nullable|string|max:10',
+            'otp_verified' => 'nullable|boolean',
+            'scheduled_at' => 'nullable|date',
+            'is_scheduled' => 'nullable|boolean',
+            'firebase_id' => 'nullable|string|max:255|unique:orders,firebase_id,' . $id,
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $data = $validator->validated();
+            $oldStatus = $order->status;
+            
+            // Use DualWriteService to update and sync to Firebase
+            $order = $this->dualWriteService->updateOrder($order, $data);
+            $order->refresh();
+
+            // Broadcast order updated event (optional - only if Pusher is available)
+            try {
+                // Check if Pusher class exists before broadcasting
+                if (class_exists(\Pusher\Pusher::class) && config('broadcasting.default') !== 'null') {
+                    $changes = [
+                        'status' => $oldStatus !== $order->status ? ['old' => $oldStatus, 'new' => $order->status] : null,
+                        'driver_id' => isset($data['driver_id']) ? ['old' => $order->getOriginal('driver_id'), 'new' => $order->driver_id] : null,
+                    ];
+                    event(new OrderUpdated($order, array_filter($changes)));
+                }
+            } catch (\Exception $e) {
+                Log::warning('Failed to broadcast OrderUpdated event', [
+                    'order_id' => $order->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Order updated successfully',
+                'data' => $order->load(['customer', 'driver', 'service', 'zone']),
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error updating order', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+                'data' => $request->all(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to update order',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Update order status.
+     * 
+     * PUT /api/orders/{id}/status
+     */
+    public function updateStatus(Request $request, $id)
+    {
+        $order = Order::findOrFail($id);
+
+        $validator = Validator::make($request->all(), [
+            'status' => 'required|string|in:Ride Placed,Ride Active,Driver Accepted,Driver Arrived,Ride Started,Ride Completed,Ride Canceled,Ride Rejected',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $oldStatus = $order->status;
+            $data = ['status' => $request->get('status')];
+            
+            // Use DualWriteService to update and sync to Firebase
+            $order = $this->dualWriteService->updateOrder($order, $data);
+            $order->refresh();
+
+            // Broadcast order updated event (optional - only if Pusher is available)
+            try {
+                // Check if Pusher class exists before broadcasting
+                if (class_exists(\Pusher\Pusher::class) && config('broadcasting.default') !== 'null') {
+                    event(new OrderUpdated($order, ['status' => ['old' => $oldStatus, 'new' => $order->status]]));
+                }
+            } catch (\Exception $e) {
+                Log::warning('Failed to broadcast OrderUpdated event', [
+                    'order_id' => $order->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            // Send WhatsApp notifications based on status
+            try {
+                if ($order->status === 'Ride Completed') {
+                    $this->whatsAppService->sendRideCompleted($order);
+                } elseif ($order->status === 'Ride Canceled') {
+                    $reason = $request->get('cancellation_reason', '');
+                    $this->whatsAppService->sendRideCancelled($order, $reason);
+                }
+            } catch (\Exception $e) {
+                Log::warning('Failed to send WhatsApp status notification', [
+                    'order_id' => $order->id,
+                    'status' => $order->status,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Order status updated successfully',
+                'data' => [
+                    'id' => $order->id,
+                    'status' => $order->status,
+                ],
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error updating order status', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to update order status',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Assign driver to order.
+     * 
+     * PUT /api/orders/{id}/assign-driver
+     */
+    public function assignDriver(Request $request, $id)
+    {
+        $order = Order::findOrFail($id);
+
+        $validator = Validator::make($request->all(), [
+            'driver_id' => 'required|exists:drivers,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $driverId = $request->get('driver_id');
+            
+            // Add to accepted drivers list
+            $acceptedDriverIds = $order->accepted_driver_ids ?? [];
+            if (!in_array($driverId, $acceptedDriverIds)) {
+                $acceptedDriverIds[] = $driverId;
+            }
+
+            $data = [
+                'driver_id' => $driverId,
+                'status' => 'Driver Accepted',
+                'accepted_driver_ids' => $acceptedDriverIds,
+            ];
+
+            // Use DualWriteService to update and sync to Firebase
+            $order = $this->dualWriteService->updateOrder($order, $data);
+            $order->refresh();
+
+            // Broadcast order updated event (optional - only if Pusher is available)
+            try {
+                // Check if Pusher class exists before broadcasting
+                if (class_exists(\Pusher\Pusher::class) && config('broadcasting.default') !== 'null') {
+                    event(new OrderUpdated($order, ['driver_id' => ['old' => null, 'new' => $driverId]]));
+                }
+            } catch (\Exception $e) {
+                Log::warning('Failed to broadcast OrderUpdated event', [
+                    'order_id' => $order->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            // Send WhatsApp notifications
+            try {
+                $this->whatsAppService->sendDriverAssigned($order);
+                $this->whatsAppService->sendDriverRideAssigned($order);
+            } catch (\Exception $e) {
+                Log::warning('Failed to send WhatsApp driver assigned notifications', [
+                    'order_id' => $order->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Driver assigned successfully',
+                'data' => $order->load(['driver']),
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error assigning driver to order', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to assign driver',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Remove the specified order (soft delete).
+     * 
+     * DELETE /api/orders/{id}
+     */
+    public function destroy($id)
+    {
+        try {
+            $order = Order::findOrFail($id);
+            
+            // Use DualWriteService to delete and sync to Firebase
+            $this->dualWriteService->deleteModel($order);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Order deleted successfully',
+            ]);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Order not found',
+            ], 404);
+        } catch (\Exception $e) {
+            Log::error('Error deleting order', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to delete order',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Display a listing of intercity orders.
+     * 
+     * GET /api/intercity-orders
+     */
+    public function intercityIndex(Request $request)
+    {
+        try {
+            $query = IntercityOrder::with(['customer', 'driver', 'intercityService']);
+
+            // Filter by customer (handle both MySQL ID and Firebase ID)
+            if ($request->has('customer_id')) {
+                $customerId = $request->get('customer_id');
+                // Check if it's a Firebase ID (non-numeric string) or MySQL ID (numeric)
+                if (is_numeric($customerId)) {
+                    $query->where('customer_id', $customerId);
+                } else {
+                    // It's a Firebase ID, find the customer first
+                    $customer = \App\Models\Customer::where('firebase_id', $customerId)->first();
+                    if ($customer) {
+                        $query->where('customer_id', $customer->id);
+                    } else {
+                        // Customer not found, return empty result
+                        $query->where('customer_id', -1);
+                    }
+                }
+            }
+
+            // Filter by driver
+            if ($request->has('driver_id')) {
+                $query->where('driver_id', $request->get('driver_id'));
+            }
+
+            // Filter by status
+            if ($request->has('status')) {
+                $statuses = explode(',', $request->get('status'));
+                $query->whereIn('status', $statuses);
+            }
+
+            // Filter by intercity service
+            if ($request->has('intercity_service_id')) {
+                $query->where('intercity_service_id', $request->get('intercity_service_id'));
+            }
+
+            // Filter by payment status
+            if ($request->has('payment_status')) {
+                $query->where('payment_status', $request->get('payment_status') === 'true' || $request->get('payment_status') === '1');
+            }
+
+            // Filter by date range
+            if ($request->has('date_from')) {
+                $query->whereDate('created_at', '>=', $request->get('date_from'));
+            }
+            if ($request->has('date_to')) {
+                $query->whereDate('created_at', '<=', $request->get('date_to'));
+            }
+
+            // Search by order ID
+            if ($request->has('order_id')) {
+                $query->where('order_id', 'like', "%{$request->get('order_id')}%");
+            }
+
+            // Sort
+            $sortBy = $request->get('sort_by', 'created_at');
+            $sortOrder = $request->get('sort_order', 'desc');
+            $query->orderBy($sortBy, $sortOrder);
+
+            // Pagination
+            $perPage = min($request->get('per_page', 15), 100);
+            $orders = $query->paginate($perPage);
+
+            return response()->json([
+                'success' => true,
+                'data' => $orders->items(),
+                'pagination' => [
+                    'current_page' => $orders->currentPage(),
+                    'last_page' => $orders->lastPage(),
+                    'per_page' => $orders->perPage(),
+                    'total' => $orders->total(),
+                ],
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error fetching intercity orders', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch intercity orders',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Display the specified intercity order.
+     * 
+     * GET /api/intercity-orders/{id}
+     */
+    public function intercityShow($id)
+    {
+        try {
+            $order = IntercityOrder::with(['customer', 'driver', 'intercityService'])->findOrFail($id);
+
+            return response()->json([
+                'success' => true,
+                'data' => $order,
+            ]);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Intercity order not found',
+            ], 404);
+        } catch (\Exception $e) {
+            Log::error('Error fetching intercity order', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch intercity order',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Store a newly created intercity order.
+     * 
+     * POST /api/intercity-orders
+     */
+    public function intercityStore(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'customer_id' => 'required|exists:customers,id',
+            'intercity_service_id' => 'nullable|exists:intercity_services,id',
+            'source_location_name' => 'required|string|max:255',
+            'source_latitude' => 'required|numeric|between:-90,90',
+            'source_longitude' => 'required|numeric|between:-180,180',
+            'destination_location_name' => 'required|string|max:255',
+            'destination_latitude' => 'required|numeric|between:-90,90',
+            'destination_longitude' => 'required|numeric|between:-180,180',
+            'distance' => 'nullable|numeric|min:0',
+            'duration' => 'nullable|integer|min:0',
+            'offer_rate' => 'nullable|numeric|min:0',
+            'final_rate' => 'nullable|numeric|min:0',
+            'admin_commission' => 'nullable|numeric|min:0',
+            'payment_type' => 'nullable|string',
+            'payment_status' => 'nullable|boolean',
+            'status' => 'nullable|string|in:Ride Placed,Ride Active,Driver Accepted,Ride Started,Ride Completed,Ride Canceled',
+            'scheduled_at' => 'nullable|date',
+            'travel_date' => 'nullable|date',
+            'travel_time' => 'nullable|date_format:H:i:s',
+            'firebase_id' => 'nullable|string|max:255|unique:intercity_orders,firebase_id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $data = $validator->validated();
+            
+            // Generate order_id if not provided
+            if (!isset($data['order_id'])) {
+                $data['order_id'] = 'IC-' . strtoupper(Str::random(8));
+            }
+
+            // Create order
+            $order = IntercityOrder::create($data);
+            $order->load(['customer', 'driver', 'intercityService']);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Intercity order created successfully',
+                'data' => $order,
+            ], 201);
+        } catch (\Exception $e) {
+            Log::error('Error creating intercity order', [
+                'error' => $e->getMessage(),
+                'data' => $request->all(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to create intercity order',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Update the specified intercity order.
+     * 
+     * PUT /api/intercity-orders/{id}
+     */
+    public function intercityUpdate(Request $request, $id)
+    {
+        $order = IntercityOrder::findOrFail($id);
+
+        $validator = Validator::make($request->all(), [
+            'customer_id' => 'sometimes|exists:customers,id',
+            'driver_id' => 'nullable|exists:drivers,id',
+            'intercity_service_id' => 'nullable|exists:intercity_services,id',
+            'source_location_name' => 'sometimes|string|max:255',
+            'source_latitude' => 'sometimes|numeric|between:-90,90',
+            'source_longitude' => 'sometimes|numeric|between:-180,180',
+            'destination_location_name' => 'sometimes|string|max:255',
+            'destination_latitude' => 'sometimes|numeric|between:-90,90',
+            'destination_longitude' => 'sometimes|numeric|between:-180,180',
+            'distance' => 'nullable|numeric|min:0',
+            'duration' => 'nullable|integer|min:0',
+            'offer_rate' => 'nullable|numeric|min:0',
+            'final_rate' => 'nullable|numeric|min:0',
+            'admin_commission' => 'nullable|numeric|min:0',
+            'payment_type' => 'nullable|string',
+            'payment_status' => 'nullable|boolean',
+            'status' => 'nullable|string|in:Ride Placed,Ride Active,Driver Accepted,Ride Started,Ride Completed,Ride Canceled',
+            'scheduled_at' => 'nullable|date',
+            'travel_date' => 'nullable|date',
+            'travel_time' => 'nullable|date_format:H:i:s',
+            'firebase_id' => 'nullable|string|max:255|unique:intercity_orders,firebase_id,' . $id,
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $data = $validator->validated();
+            $order->update($data);
+            $order->refresh();
+            $order->load(['customer', 'driver', 'intercityService']);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Intercity order updated successfully',
+                'data' => $order,
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error updating intercity order', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+                'data' => $request->all(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to update intercity order',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Remove the specified intercity order (soft delete).
+     * 
+     * DELETE /api/intercity-orders/{id}
+     */
+    public function intercityDestroy($id)
+    {
+        try {
+            $order = IntercityOrder::findOrFail($id);
+            $order->delete();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Intercity order deleted successfully',
+            ]);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Intercity order not found',
+            ], 404);
+        } catch (\Exception $e) {
+            Log::error('Error deleting intercity order', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to delete intercity order',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Calculate wait time for order
+     * 
+     * POST /api/orders/{id}/calculate-wait-time
+     */
+    public function calculateWaitTime($id)
+    {
+        try {
+            $order = Order::findOrFail($id);
+            
+            $this->waitTimeService->updateWaitTime($order);
+            $order->refresh();
+            
+            return response()->json([
+                'success' => true,
+                'message' => 'Wait time calculated successfully',
+                'data' => [
+                    'wait_time_minutes' => $order->wait_time_minutes,
+                    'wait_time_charge' => $order->wait_time_charge,
+                ],
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error calculating wait time', ['error' => $e->getMessage()]);
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to calculate wait time',
+            ], 500);
+        }
+    }
+
+    /**
+     * Calculate hold charges for order
+     * 
+     * POST /api/orders/{id}/calculate-hold-charges
+     */
+    public function calculateHoldCharges($id)
+    {
+        try {
+            $order = Order::findOrFail($id);
+            
+            $this->holdChargeService->updateHoldCharges($order);
+            $order->refresh();
+            
+            return response()->json([
+                'success' => true,
+                'message' => 'Hold charges calculated successfully',
+                'data' => [
+                    'hold_charges' => $order->hold_charges,
+                    'hold_minutes' => $order->hold_minutes,
+                ],
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error calculating hold charges', ['error' => $e->getMessage()]);
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to calculate hold charges',
+            ], 500);
+        }
+    }
+
+    /**
+     * Calculate cancellation penalty for order
+     * 
+     * POST /api/orders/{id}/calculate-cancellation-penalty
+     */
+    public function calculateCancellationPenalty(Request $request, $id)
+    {
+        try {
+            $validator = Validator::make($request->all(), [
+                'cancelled_by' => 'required|in:customer,driver,admin',
+                'reason' => 'nullable|string|max:500',
+            ]);
+
+            if ($validator->fails()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validation failed',
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+
+            $order = Order::findOrFail($id);
+            $cancelledBy = $request->get('cancelled_by');
+            $reason = $request->get('reason');
+            
+            $penalty = $this->cancellationPenaltyService->calculatePenalty($order, $cancelledBy, $reason);
+            $order->refresh();
+            
+            return response()->json([
+                'success' => true,
+                'message' => 'Cancellation penalty calculated successfully',
+                'data' => [
+                    'cancellation_penalty' => $penalty,
+                    'cancelled_by' => $order->cancelled_by,
+                    'cancelled_at' => $order->cancelled_at,
+                ],
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error calculating cancellation penalty', ['error' => $e->getMessage()]);
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to calculate cancellation penalty',
+            ], 500);
+        }
+    }
+
+    /**
+     * Get detailed fare breakdown for an order
+     * 
+     * GET /api/orders/{id}/fare-breakdown
+     */
+    public function getFareBreakdown(Request $request, $id)
+    {
+        try {
+            $order = Order::with(['service', 'zone', 'vehicleType', 'customer'])
+                ->findOrFail($id);
+
+            $breakdown = [
+                'order_id' => $order->order_id,
+                'base_fare' => $order->original_fare ?? 0,
+                'distance' => $order->distance ?? 0,
+                'duration' => $order->duration ?? 0,
+                'distance_charge' => 0,
+                'time_charge' => 0,
+                'wait_time_charge' => $order->wait_time_charge ?? 0,
+                'wait_time_minutes' => $order->wait_time_minutes ?? 0,
+                'hold_charges' => $order->hold_charges ?? 0,
+                'ac_charges' => $order->ac_non_ac_charges ?? 0,
+                'tax_amount' => 0,
+                'tax_breakdown' => [],
+                'corporate_discount' => $order->corporate_discount_amount ?? 0,
+                'admin_commission' => $order->admin_commission ?? 0,
+                'cancellation_penalty' => $order->cancellation_penalty ?? 0,
+                'subtotal' => $order->original_fare ?? 0,
+                'total' => $order->final_rate ?? $order->original_fare ?? 0,
+            ];
+
+            // Calculate tax breakdown if tax_list exists
+            if ($order->tax_list && is_array($order->tax_list)) {
+                $totalTax = 0;
+                foreach ($order->tax_list as $tax) {
+                    $taxAmount = $tax['amount'] ?? 0;
+                    $totalTax += $taxAmount;
+                    $breakdown['tax_breakdown'][] = [
+                        'name' => $tax['name'] ?? 'Tax',
+                        'rate' => $tax['rate'] ?? 0,
+                        'amount' => $taxAmount,
+                        'type' => $tax['type'] ?? 'CGST',
+                    ];
+                }
+                $breakdown['tax_amount'] = $totalTax;
+            }
+
+            // Calculate distance and time charges from tariff if available
+            if ($order->service_id) {
+                $tariff = $this->tariffService->findApplicableTariff(
+                    $order->tenant_id,
+                    $order->zone_id,
+                    $order->service_id,
+                    $order->vehicle_type_id
+                );
+
+                if ($tariff) {
+                    // Estimate charges based on tariff
+                    if ($tariff->per_km_rate) {
+                        $breakdown['distance_charge'] = ($order->distance ?? 0) * $tariff->per_km_rate;
+                    }
+                    if ($tariff->per_minute_rate) {
+                        $breakdown['time_charge'] = ($order->duration ?? 0) * $tariff->per_minute_rate;
+                    }
+                    $breakdown['base_fare'] = $tariff->base_fare ?? $breakdown['base_fare'];
+                }
+            }
+
+            return response()->json([
+                'success' => true,
+                'data' => $breakdown,
+            ], 200);
+
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Order not found',
+            ], 404);
+        } catch (\Exception $e) {
+            Log::error('Error getting fare breakdown', [
+                'order_id' => $id,
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to get fare breakdown',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+    
+    /**
+     * Find zone from location coordinates (fallback when zone_id not provided)
+     * 
+     * @param float|null $latitude
+     * @param float|null $longitude
+     * @param int|null $tenantId
+     * @return int|null Zone ID or null if not found
+     */
+    protected function findZoneFromLocation(?float $latitude, ?float $longitude, ?int $tenantId): ?int
+    {
+        if (!$latitude || !$longitude) {
+            return null;
+        }
+        
+        try {
+            // 1. Try to find zone by polygon matching (if coordinates exist)
+            $zones = Zone::where('is_published', true)
+                ->where('is_active', true)
+                ->where(function($q) use ($tenantId) {
+                    if ($tenantId) {
+                        $q->where('tenant_id', $tenantId)
+                          ->orWhereNull('tenant_id');
+                    }
+                })
+                ->whereNotNull('coordinates')
+                ->get();
+            
+            foreach ($zones as $zone) {
+                if ($this->isPointInZone($latitude, $longitude, $zone->coordinates)) {
+                    Log::info('Zone found by polygon match', [
+                        'zone_id' => $zone->id,
+                        'location' => [$latitude, $longitude],
+                    ]);
+                    return $zone->id;
+                }
+            }
+            
+            // 2. Fallback: Find nearest zone by center coordinates
+            $zonesWithCenter = Zone::where('is_published', true)
+                ->where('is_active', true)
+                ->where(function($q) use ($tenantId) {
+                    if ($tenantId) {
+                        $q->where('tenant_id', $tenantId)
+                          ->orWhereNull('tenant_id');
+                    }
+                })
+                ->whereNotNull('center_latitude')
+                ->whereNotNull('center_longitude')
+                ->get();
+            
+            if ($zonesWithCenter->isNotEmpty()) {
+                $nearestZone = $zonesWithCenter->sortBy(function($zone) use ($latitude, $longitude) {
+                    return $this->calculateDistance(
+                        $latitude,
+                        $longitude,
+                        $zone->center_latitude,
+                        $zone->center_longitude
+                    );
+                })->first();
+                
+                $distance = $this->calculateDistance(
+                    $latitude,
+                    $longitude,
+                    $nearestZone->center_latitude,
+                    $nearestZone->center_longitude
+                );
+                
+                // Only use if within 50km
+                if ($distance <= 50) {
+                    Log::info('Zone found by nearest distance', [
+                        'zone_id' => $nearestZone->id,
+                        'distance_km' => round($distance, 2),
+                        'location' => [$latitude, $longitude],
+                    ]);
+                    return $nearestZone->id;
+                }
+            }
+            
+            // 3. Final fallback: Use default zone (first published zone)
+            $defaultZone = Zone::where('is_published', true)
+                ->where('is_active', true)
+                ->where(function($q) use ($tenantId) {
+                    if ($tenantId) {
+                        $q->where('tenant_id', $tenantId)
+                          ->orWhereNull('tenant_id');
+                    }
+                })
+                ->orderBy('id')
+                ->first();
+            
+            if ($defaultZone) {
+                Log::warning('Using default zone for order', [
+                    'zone_id' => $defaultZone->id,
+                    'location' => [$latitude, $longitude],
+                ]);
+                return $defaultZone->id;
+            }
+            
+        } catch (\Exception $e) {
+            Log::error('Error finding zone from location', [
+                'latitude' => $latitude,
+                'longitude' => $longitude,
+                'error' => $e->getMessage(),
+            ]);
+        }
+        
+        return null;
+    }
+    
+    /**
+     * Check if point is within zone polygon
+     */
+    protected function isPointInZone(float $latitude, float $longitude, array $coordinates): bool
+    {
+        if (empty($coordinates) || !is_array($coordinates)) {
+            return false;
+        }
+        
+        // Simple point-in-polygon check
+        $inside = false;
+        $j = count($coordinates) - 1;
+        
+        for ($i = 0; $i < count($coordinates); $i++) {
+            $xi = $coordinates[$i]['latitude'] ?? $coordinates[$i][0] ?? null;
+            $yi = $coordinates[$i]['longitude'] ?? $coordinates[$i][1] ?? null;
+            $xj = $coordinates[$j]['latitude'] ?? $coordinates[$j][0] ?? null;
+            $yj = $coordinates[$j]['longitude'] ?? $coordinates[$j][1] ?? null;
+            
+            if ($xi === null || $yi === null || $xj === null || $yj === null) {
+                $j = $i;
+                continue;
+            }
+            
+            $intersect = (($yi > $longitude) != ($yj > $longitude)) &&
+                ($latitude < ($xj - $xi) * ($longitude - $yi) / ($yj - $yi) + $xi);
+            
+            if ($intersect) {
+                $inside = !$inside;
+            }
+            
+            $j = $i;
+        }
+        
+        return $inside;
+    }
+    
+    /**
+     * Calculate distance between two points (Haversine formula)
+     * Returns distance in kilometers
+     */
+    protected function calculateDistance(float $lat1, float $lon1, float $lat2, float $lon2): float
+    {
+        $earthRadius = 6371; // Earth radius in kilometers
+        
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLon = deg2rad($lon2 - $lon1);
+        
+        $a = sin($dLat / 2) * sin($dLat / 2) +
+            cos(deg2rad($lat1)) * cos(deg2rad($lat2)) *
+            sin($dLon / 2) * sin($dLon / 2);
+        
+        $c = 2 * atan2(sqrt($a), sqrt(1 - $a));
+        
+        return $earthRadius * $c;
+    }
+
+    /**
+     * Notify nearby drivers about a new order
+     * 
+     * @param Order $order
+     * @return void
+     */
+    protected function notifyNearbyDrivers(Order $order): void
+    {
+        Log::info('=== Starting notifyNearbyDrivers ===', [
+            'order_id' => $order->id,
+            'status' => $order->status,
+            'driver_id' => $order->driver_id,
+            'source_lat' => $order->source_latitude,
+            'source_lng' => $order->source_longitude,
+        ]);
+
+        if ($order->status !== 'Ride Placed' || $order->driver_id) {
+            // Only notify for new orders without assigned driver
+            Log::info('Skipping notification: Order not in correct state', [
+                'order_id' => $order->id,
+                'status' => $order->status,
+                'has_driver' => $order->driver_id ? 'yes' : 'no',
+            ]);
+            return;
+        }
+
+        if (!$order->source_latitude || !$order->source_longitude) {
+            Log::warning('Cannot notify drivers: Order missing location', [
+                'order_id' => $order->id,
+            ]);
+            return;
+        }
+
+        try {
+            // Get radius from tenant/global settings
+            $radius = \App\Services\RadiusService::getRadius($order->tenant_id);
+            
+            Log::info('Searching for nearby drivers', [
+                'order_id' => $order->id,
+                'radius_km' => $radius,
+                'service_id' => $order->service_id,
+                'zone_id' => $order->zone_id,
+                'tenant_id' => $order->tenant_id,
+            ]);
+            
+            // Find nearby online drivers matching order criteria
+            $query = Driver::where('is_online', true)
+                ->where('is_active', true)
+                ->whereNotNull('current_latitude')
+                ->whereNotNull('current_longitude')
+                ->whereNotNull('fcm_token')
+                ->where('fcm_token', '!=', '');
+
+            // Filter by service
+            if ($order->service_id) {
+                $query->where('service_id', $order->service_id);
+            }
+
+            // Filter by zone
+            $zoneIds = [];
+            if ($order->zone_id) {
+                $zoneIds = [(int) $order->zone_id];
+            }
+
+            if (!empty($zoneIds)) {
+                // Include drivers with matching zone_id OR NULL zone_id (global drivers)
+                $query->where(function($q) use ($zoneIds) {
+                    $q->whereIn('zone_id', $zoneIds)
+                      ->orWhereNull('zone_id');
+                });
+            } else {
+                // Order has no zone, only show drivers with NULL zone_id (global drivers)
+                $query->whereNull('zone_id');
+            }
+
+            // Tenant isolation
+            if ($order->tenant_id) {
+                $query->where('tenant_id', $order->tenant_id);
+            }
+
+            // Location-based filtering (within radius using Haversine formula)
+            $query->whereRaw("(
+                6371 * acos(
+                    cos(radians(?))
+                    * cos(radians(current_latitude))
+                    * cos(radians(current_longitude) - radians(?))
+                    + sin(radians(?))
+                    * sin(radians(current_latitude))
+                )
+            ) <= ?", [
+                $order->source_latitude,
+                $order->source_longitude,
+                $order->source_latitude,
+                $radius
+            ]);
+
+            // Limit to 50 nearest drivers to avoid overwhelming the system
+            $drivers = $query->limit(50)->get();
+
+            Log::info('Driver search completed', [
+                'order_id' => $order->id,
+                'drivers_found' => $drivers->count(),
+                'total_online_drivers' => Driver::where('is_online', true)->count(),
+            ]);
+
+            if ($drivers->isEmpty()) {
+                Log::warning('No nearby drivers found for order notification', [
+                    'order_id' => $order->id,
+                    'service_id' => $order->service_id,
+                    'zone_id' => $order->zone_id,
+                    'radius_km' => $radius,
+                    'total_online_drivers' => Driver::where('is_online', true)->count(),
+                    'total_drivers_with_fcm' => Driver::whereNotNull('fcm_token')->where('fcm_token', '!=', '')->count(),
+                ]);
+                return;
+            }
+
+            // Prepare notification data with customer info
+            $title = 'New Ride Request';
+            $body = sprintf(
+                'New ride request from %s',
+                $order->source_location_name ?? 'Location'
+            );
+
+            // Load customer data for notification
+            $order->load('customer');
+            
+            // FCM requires all data values to be strings, so JSON-encode nested arrays
+            $customerData = [
+                'id' => $order->customer ? ($order->customer->firebase_id ?? (string) $order->customer->id) : null,
+                'full_name' => $order->customer->full_name ?? '',
+                'phone_number' => $order->customer->phone_number ?? '',
+                'country_code' => $order->customer->country_code ?? '+91',
+                'profile_pic' => $order->customer->profile_pic ?? null,
+                'rating' => $order->customer->rating ?? 0,
+            ];
+
+            $data = [
+                'type' => 'new_order',
+                'order_id' => (string) $order->id,
+                'firebase_order_id' => $order->firebase_id ?? (string) $order->id,
+                'order_number' => $order->order_id,
+                'source_location' => $order->source_location_name ?? '',
+                'destination_location' => $order->destination_location_name ?? '',
+                'distance' => (string) $order->distance,
+                'final_rate' => (string) $order->final_rate,
+                'customer' => json_encode($customerData), // JSON-encode customer data as string
+            ];
+
+            // Send notifications to all matching drivers
+            $fcmTokens = $drivers->pluck('fcm_token')->filter()->toArray();
+            
+            Log::info('Preparing to send FCM notifications', [
+                'order_id' => $order->id,
+                'fcm_tokens_count' => count($fcmTokens),
+                'drivers_with_tokens' => $drivers->count(),
+            ]);
+            
+            if (!empty($fcmTokens)) {
+                Log::info('Sending FCM notifications now...', [
+                    'order_id' => $order->id,
+                    'token_count' => count($fcmTokens),
+                ]);
+
+                $results = $this->notificationService->sendToMultipleDevices(
+                    $fcmTokens,
+                    $title,
+                    $body,
+                    $data
+                );
+
+                $successCount = count(array_filter($results));
+                Log::info('✅ FCM notifications sent!', [
+                    'order_id' => $order->id,
+                    'drivers_found' => $drivers->count(),
+                    'notifications_sent' => $successCount,
+                    'notifications_failed' => count($results) - $successCount,
+                    'fcm_results' => $results,
+                ]);
+            } else {
+                Log::warning('No FCM tokens available to send notifications', [
+                    'order_id' => $order->id,
+                    'drivers_count' => $drivers->count(),
+                ]);
+            }
+        } catch (\Exception $e) {
+            Log::error('Error notifying nearby drivers', [
+                'order_id' => $order->id,
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+        }
+    }
+}

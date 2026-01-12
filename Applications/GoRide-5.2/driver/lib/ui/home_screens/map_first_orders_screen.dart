@@ -51,8 +51,9 @@ class _MapFirstOrdersScreenState extends State<MapFirstOrdersScreen> {
       
       try {
         final orders = await api.getNearbyOrders(
-          Constant.currentLocation?.latitude ?? 0.0,
-          Constant.currentLocation?.longitude ?? 0.0,
+          latitude: Constant.currentLocation?.latitude ?? 0.0,
+          longitude: Constant.currentLocation?.longitude ?? 0.0,
+          serviceId: 0, // Default service ID, can be updated based on selected service
         );
         if (mounted) {
           setState(() {

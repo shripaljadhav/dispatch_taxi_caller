@@ -3,6 +3,7 @@ import 'package:driver/controller/earnings_controller.dart';
 import 'package:driver/model/api/earnings_api_model.dart';
 import 'package:driver/themes/app_colors.dart';
 import 'package:driver/themes/responsive.dart';
+import 'package:driver/ui/dashboard_screen.dart';
 import 'package:driver/ui/insights/peak_hours_insights_screen.dart';
 import 'package:driver/ui/insights/demand_heatmap_screen.dart';
 import 'package:flutter/material.dart';
@@ -28,6 +29,18 @@ class EarningsDashboardScreen extends StatelessWidget {
             ),
             iconTheme: const IconThemeData(color: Colors.white),
             elevation: 0,
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              onPressed: () {
+                if (Navigator.canPop(context)) {
+                  Get.back();
+                } else {
+                  // If no previous route, navigate to dashboard
+                  Get.offAll(() => const DashBoardScreen());
+                }
+              },
+              tooltip: 'Back'.tr,
+            ),
             actions: [
               IconButton(
                 icon: const Icon(Icons.map, color: Colors.white),

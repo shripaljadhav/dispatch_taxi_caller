@@ -8,6 +8,7 @@ import 'package:driver/themes/responsive.dart';
 import 'package:driver/utils/DarkThemeProvider.dart';
 import 'package:driver/services/api_service.dart';
 import 'package:driver/controller/driver_profile_controller.dart';
+import 'package:driver/controller/earnings_controller.dart';
 import 'package:driver/model/api/driver_api_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -34,8 +35,6 @@ class DashBoardScreen extends StatelessWidget {
                         permanent: false,
                       );
                       
-                      debugPrint('🟢 [DashboardScreen] Obx rebuild triggered');
-                      
                       if (profileController.isLoading.value && profileController.driverProfile.value == null) {
                         return Constant.loader(context);
                       }
@@ -45,152 +44,56 @@ class DashBoardScreen extends StatelessWidget {
                         return Text('Something went wrong'.tr);
                       }
                       
-                      // Use the separate isOnlineStatus observable for immediate updates
-                      final isOnline = profileController.isOnlineStatus.value;
-                      debugPrint('🟢 [DashboardScreen] Obx rebuild - isOnline: $isOnline (from isOnlineStatus)');
-                      debugPrint('🟢 [DashboardScreen] Obx rebuild - driverProfile.isOnline: ${driverModel.isOnline}');
-                      
-                      return GestureDetector(
-                            // Prevent taps from propagating to AppBar
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              // Do nothing - just prevent tap propagation
-                            },
-                            child: Container(
-                              width: Responsive.width(50, context),
-                              height: Responsive.height(5.5, context),
-                              decoration: const BoxDecoration(
-                                color: AppColors.darkBackground,
-                                borderRadius: BorderRadius.all(
-                                  Radius.circular(50.0),
-                                ),
-                              ),
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () async {
-                                  debugPrint('🟡 [DashboardScreen] Toggle tapped - current state: isOnline=$isOnline');
-                                  // Prevent any navigation
-                                  if (controller.selectedDrawerIndex.value != 0) {
-                                    debugPrint('🟡 [DashboardScreen] Not on home screen, ignoring tap');
-                                    return;
-                                  }
-                                  
-                                  // Toggle to opposite state
-                                  final newState = !isOnline;
-                                  debugPrint('🟡 [DashboardScreen] Toggling to: $newState');
-                                  
-                                  // If going online, check validations
-                                  if (newState) {
-                                    ShowToastDialog.showLoader("Please wait");
-                                    
-                                    // Get fresh driver model data right before validation
-                                    await profileController.loadDriverProfile(showLoading: false);
-                                    final freshDriverModel = profileController.driverProfile.value;
-                                    
-                                    if (freshDriverModel == null) {
-                                      ShowToastDialog.closeLoader();
-                                      ShowToastDialog.showToast('Failed to load driver profile'.tr);
-                                      return;
-                                    }
-                                    
-                                    debugPrint('🟡 [DashboardScreen] Checking validations...');
-                                    debugPrint('🟡 [DashboardScreen] documentVerification: ${freshDriverModel.documentVerification}');
-                                    debugPrint('🟡 [DashboardScreen] Constant.isVerifyDocument: ${Constant.isVerifyDocument}');
-                                    debugPrint('🟡 [DashboardScreen] vehicleInformation: ${freshDriverModel.vehicleInformation}');
-                                    debugPrint('🟡 [DashboardScreen] serviceId: ${freshDriverModel.serviceId}');
-                                    
-                                    if (freshDriverModel.documentVerification ==
-                                            false &&
-                                        Constant.isVerifyDocument == true) {
-                                      debugPrint('🟡 [DashboardScreen] Document verification failed');
-                                      ShowToastDialog.closeLoader();
-                                      _showAlertDialog(context, "document");
-                                      return;
-                                    } else if (freshDriverModel.vehicleInformation ==
-                                            null ||
-                                        freshDriverModel.serviceId == null) {
-                                      debugPrint('🟡 [DashboardScreen] Vehicle information missing');
-                                      ShowToastDialog.closeLoader();
-                                      _showAlertDialog(
-                                          context, "vehicleInformation");
-                                      return;
-                                    }
-                                  } else {
-                                    ShowToastDialog.showLoader("Please wait".tr);
-                                  }
-                                  
-                                  debugPrint('🟡 [DashboardScreen] All validations passed, updating status to: $newState');
-                                  // Update via API only (no Firebase)
-                                  final success = await profileController.updateOnlineStatus(newState);
-                                  
-                                  if (!success) {
-                                    ShowToastDialog.showToast('Failed to update status'.tr);
-                                  } else {
-                                    debugPrint('🟡 [DashboardScreen] Successfully updated status to: $newState');
-                                  }
-
-                                  ShowToastDialog.closeLoader();
-                                },
-                                child: Stack(
-                                  children: [
-                                    AnimatedAlign(
-                                      key: ValueKey(isOnline), // Force rebuild when isOnline changes
-                                      alignment: Alignment(isOnline ? -1 : 1, 0),
-                                      duration: const Duration(milliseconds: 300),
-                                      curve: Curves.easeInOut,
-                                      child: Container(
-                                        width: Responsive.width(26, context),
-                                        height: Responsive.height(8, context),
-                                        decoration: const BoxDecoration(
-                                          color: AppColors.darkModePrimary,
-                                          borderRadius: BorderRadius.all(
-                                            Radius.circular(50.0),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    // Online text
-                                    Align(
-                                      alignment: const Alignment(-1, 0),
-                                      child: Container(
-                                        width: Responsive.width(26, context),
-                                        color: Colors.transparent,
-                                        alignment: Alignment.center,
-                                        child: Text(
-                                          'Online'.tr,
-                                          style: GoogleFonts.poppins(
-                                              color: isOnline
-                                                  ? Colors.black
-                                                  : Colors.white,
-                                              fontWeight: FontWeight.w500,
-                                              fontSize: 14),
-                                        ),
-                                      ),
-                                    ),
-                                    // Offline text
-                                    Align(
-                                      alignment: const Alignment(1, 0),
-                                      child: Container(
-                                        width: Responsive.width(26, context),
-                                        color: Colors.transparent,
-                                        alignment: Alignment.center,
-                                        child: Text(
-                                          'Offline'.tr,
-                                          style: GoogleFonts.poppins(
-                                              color: !isOnline
-                                                  ? Colors.black
-                                                  : Colors.white,
-                                              fontWeight: FontWeight.w500,
-                                              fontSize: 14),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                      // Show driver name and today's earnings in header
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Text(
+                            driverModel.fullName?.isNotEmpty == true 
+                                ? driverModel.fullName! 
+                                : 'Driver'.tr,
+                            style: GoogleFonts.poppins(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
                             ),
-                          );
-                      })
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Obx(() {
+                            final earningsController = Get.put<EarningsController>(
+                              EarningsController(),
+                              permanent: false,
+                            );
+                            // Load day earnings if not already loaded
+                            if (earningsController.selectedPeriod.value != 'day' && 
+                                !earningsController.isLoading.value) {
+                              Future.microtask(() {
+                                if (earningsController.selectedPeriod.value != 'day' && 
+                                    !earningsController.isLoading.value) {
+                                  earningsController.loadEarnings(period: 'day');
+                                }
+                              });
+                            }
+                            
+                            final todayEarnings = earningsController.selectedPeriod.value == 'day'
+                                ? earningsController.earningsData.value?.summary
+                                : null;
+                            
+                            return Text(
+                              "Today: ${todayEarnings != null ? Constant.amountShow(amount: todayEarnings.netEarnings.toString()) : Constant.amountShow(amount: '0')}",
+                              style: GoogleFonts.poppins(
+                                color: Colors.white.withOpacity(0.9),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w400,
+                              ),
+                            );
+                          }),
+                        ],
+                      );
+                    })
                   : (controller.selectedDrawerIndex.value < controller.drawerItems.length)
                       ? Text(
                           controller
@@ -359,16 +262,7 @@ class DashBoardScreen extends StatelessWidget {
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(60),
-                              child: CachedNetworkImage(
-                                height: Responsive.width(20, context),
-                                width: Responsive.width(20, context),
-                                imageUrl: driverModel.profilePic.toString(),
-                                fit: BoxFit.cover,
-                                placeholder: (context, url) =>
-                                    Constant.loader(context),
-                                errorWidget: (context, url, error) =>
-                                    Image.network(Constant.userPlaceHolder),
-                              ),
+                              child: _buildProfileImage(context, driverModel.profilePic),
                             ),
                             Padding(
                               padding: const EdgeInsets.only(top: 6),
@@ -426,5 +320,44 @@ class DashBoardScreen extends StatelessWidget {
     } catch (e) {
       return null;
     }
+  }
+
+  /// Build profile image widget with null handling
+  Widget _buildProfileImage(BuildContext context, String? imageUrl) {
+    final url = imageUrl?.toString().trim();
+    if (url == null || url.isEmpty || url == 'null') {
+      return Image.network(
+        Constant.userPlaceHolder,
+        height: Responsive.width(20, context),
+        width: Responsive.width(20, context),
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => Container(
+          height: Responsive.width(20, context),
+          width: Responsive.width(20, context),
+          color: Colors.grey[300],
+          child: const Icon(Icons.person, color: Colors.grey),
+        ),
+      );
+    }
+
+    return CachedNetworkImage(
+      height: Responsive.width(20, context),
+      width: Responsive.width(20, context),
+      imageUrl: url,
+      fit: BoxFit.cover,
+      placeholder: (context, url) => Constant.loader(context),
+      errorWidget: (context, url, error) => Image.network(
+        Constant.userPlaceHolder,
+        height: Responsive.width(20, context),
+        width: Responsive.width(20, context),
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => Container(
+          height: Responsive.width(20, context),
+          width: Responsive.width(20, context),
+          color: Colors.grey[300],
+          child: const Icon(Icons.person, color: Colors.grey),
+        ),
+      ),
+    );
   }
 }

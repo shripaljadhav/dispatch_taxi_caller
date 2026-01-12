@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:customer/model/admin_commission.dart';
 import 'package:customer/model/language_title.dart';
 
@@ -45,40 +46,75 @@ class ServiceModel {
 
   ServiceModel.fromJson(Map<String, dynamic> json) {
     image = json['image']?.toString();
-    enable = json['enable'] is bool ? json['enable'] : (json['enable'] == 1 || json['enable'] == '1' || json['enable'] == true);
-    offerRate = json['offerRate'] is bool ? json['offerRate'] : (json['offerRate'] == 1 || json['offerRate'] == '1' || json['offerRate'] == true);
+    // Handle both camelCase and snake_case for enable
+    enable = json['is_enabled'] is bool ? json['is_enabled'] : 
+             (json['enable'] is bool ? json['enable'] : 
+              (json['is_enabled'] == 1 || json['is_enabled'] == '1' || json['is_enabled'] == true || 
+               json['enable'] == 1 || json['enable'] == '1' || json['enable'] == true));
+    offerRate = json['offer_rate'] is bool ? json['offer_rate'] : 
+                (json['offerRate'] is bool ? json['offerRate'] : 
+                 (json['offer_rate'] == 1 || json['offer_rate'] == '1' || json['offer_rate'] == true || 
+                  json['offerRate'] == 1 || json['offerRate'] == '1' || json['offerRate'] == true));
     id = json['id']?.toString();
-    acCharge = json['acCharge']?.toString();
-    nonAcCharge = json['nonAcCharge']?.toString();
-    basicFare = json['basicFare']?.toString();
-    basicFareCharge = json['basicFareCharge']?.toString();
-    holdingMinute = json['holdingMinute']?.toString();
-    holdingMinuteCharge = json['holdingMinuteCharge']?.toString();
-    endNightTime = json['endNightTime']?.toString();
-    startNightTime = json['startNightTime']?.toString();
-    nightCharge = json['nightCharge']?.toString();
-    perMinuteCharge = json['perMinuteCharge']?.toString();
-    kmCharge = json['kmCharge']?.toString();
-    intercityType = json['intercityType'] is bool ? json['intercityType'] : (json['intercityType'] == 1 || json['intercityType'] == '1' || json['intercityType'] == true);
-    isAcNonAc = json['isAcNonAc'] is bool ? json['isAcNonAc'] : (json['isAcNonAc'] == 1 || json['isAcNonAc'] == '1' || json['isAcNonAc'] == true);
+    // Handle both camelCase and snake_case
+    acCharge = json['ac_charge']?.toString() ?? json['acCharge']?.toString();
+    nonAcCharge = json['non_ac_charge']?.toString() ?? json['nonAcCharge']?.toString();
+    basicFare = json['basic_fare']?.toString() ?? json['basicFare']?.toString();
+    basicFareCharge = json['basic_fare_charge']?.toString() ?? json['basicFareCharge']?.toString();
+    holdingMinute = json['holding_minute']?.toString() ?? json['holdingMinute']?.toString();
+    holdingMinuteCharge = json['holding_minute_charge']?.toString() ?? json['holdingMinuteCharge']?.toString();
+    endNightTime = json['end_night_time']?.toString() ?? json['endNightTime']?.toString();
+    startNightTime = json['start_night_time']?.toString() ?? json['startNightTime']?.toString();
+    nightCharge = json['night_charge']?.toString() ?? json['nightCharge']?.toString();
+    perMinuteCharge = json['per_minute_charge']?.toString() ?? json['perMinuteCharge']?.toString();
+    kmCharge = json['per_km_charge']?.toString() ?? json['kmCharge']?.toString();
+    intercityType = json['is_intercity'] is bool ? json['is_intercity'] : 
+                    (json['intercityType'] is bool ? json['intercityType'] : 
+                     (json['is_intercity'] == 1 || json['is_intercity'] == '1' || json['is_intercity'] == true || 
+                      json['intercityType'] == 1 || json['intercityType'] == '1' || json['intercityType'] == true));
+    isAcNonAc = json['is_ac_non_ac'] is bool ? json['is_ac_non_ac'] : 
+                (json['isAcNonAc'] is bool ? json['isAcNonAc'] : 
+                 (json['is_ac_non_ac'] == 1 || json['is_ac_non_ac'] == '1' || json['is_ac_non_ac'] == true || 
+                  json['isAcNonAc'] == 1 || json['isAcNonAc'] == '1' || json['isAcNonAc'] == true));
     adminCommission = json['adminCommission'] != null
         ? AdminCommission.fromJson(json['adminCommission'])
         : AdminCommission(isEnabled: true, amount: "", type: "");
-    if (json['title'] != null) {
+    
+    // Parse title - handle title_translations JSON string, title object, or title list
+    dynamic titleData = json['title_translations'] ?? json['title'];
+    if (titleData != null) {
       title = <LanguageTitle>[];
-      // Handle both Map format {"en": "Standard"} and List format [{"type": "en", "title": "Standard"}]
-      if (json['title'] is Map) {
-        // Convert Map to List format
-        (json['title'] as Map).forEach((key, value) {
+      
+      // Handle JSON string (from API)
+      if (titleData is String) {
+        try {
+          final decoded = jsonDecode(titleData);
+          if (decoded is Map) {
+            titleData = decoded;
+          } else if (decoded is List) {
+            titleData = decoded;
+          }
+        } catch (e) {
+          // If JSON decode fails, treat as plain string
+          title = [LanguageTitle(type: 'en', title: titleData)];
+        }
+      }
+      
+      // Handle Map format {"en": "Standard", "ar": "عادي"}
+      if (titleData is Map) {
+        titleData.forEach((key, value) {
           title!.add(LanguageTitle.fromJson({
             'type': key.toString(),
             'title': value.toString(),
           }));
         });
-      } else if (json['title'] is List) {
-        // Handle List format
-        (json['title'] as List).forEach((v) {
-          title!.add(LanguageTitle.fromJson(v));
+      } 
+      // Handle List format [{"type": "en", "title": "Standard"}]
+      else if (titleData is List) {
+        titleData.forEach((v) {
+          if (v is Map) {
+            title!.add(LanguageTitle.fromJson(v as Map<String, dynamic>));
+          }
         });
       }
     }

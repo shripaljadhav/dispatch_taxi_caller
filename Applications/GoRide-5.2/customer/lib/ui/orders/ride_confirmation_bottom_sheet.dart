@@ -46,6 +46,7 @@ class _RideConfirmationBottomSheetState
   Timer? _autoCancelTimer;
   DateTime? _orderCreatedTime;
   bool _isCancelling = false;
+  bool _hasNavigated = false; // Prevent multiple navigations
 
   @override
   void initState() {
@@ -278,20 +279,44 @@ class _RideConfirmationBottomSheetState
                   ? snapshot.data!
                   : widget.orderModel;
 
-              final hasDriver = currentOrder.driverId != null &&
-                      currentOrder.driverId!.isNotEmpty ||
+              // Check for driver assignment - also check status
+              // Handle both string and numeric driverId
+              final driverIdStr = currentOrder.driverId?.toString().trim() ?? '';
+              final hasDriver = (driverIdStr.isNotEmpty && driverIdStr != 'null') ||
                   (currentOrder.acceptedDriverId != null &&
                       currentOrder.acceptedDriverId!.isNotEmpty);
+              
+              // Also check if status indicates driver was accepted
+              final driverAccepted = currentOrder.status == 'Driver Accepted' ||
+                  currentOrder.status == 'Driver Arrived' ||
+                  currentOrder.status == 'Ride Started' ||
+                  currentOrder.status == Constant.driverAccepted ||
+                  currentOrder.status == Constant.driverArrived ||
+                  currentOrder.status == Constant.rideStarted;
 
-              // Auto-navigate when driver is found
-              if (hasDriver) {
+              // Debug logging - check raw data
+              debugPrint('🔍 [RideConfirmation] Order ID: ${currentOrder.id}, Status: ${currentOrder.status}');
+              debugPrint('🔍 [RideConfirmation] DriverId: ${currentOrder.driverId} (type: ${currentOrder.driverId.runtimeType})');
+              debugPrint('🔍 [RideConfirmation] AcceptedDriverId: ${currentOrder.acceptedDriverId}');
+              debugPrint('🔍 [RideConfirmation] HasDriver: $hasDriver, DriverAccepted: $driverAccepted');
+
+              // Auto-navigate when driver is found or status indicates driver accepted
+              if ((hasDriver || driverAccepted) && !_hasNavigated) {
+                debugPrint('✅ [RideConfirmation] Driver found! Navigating to order details...');
                 // Cancel auto-cancel timer since driver was found
                 _autoCancelTimer?.cancel();
+                _hasNavigated = true; // Prevent multiple navigations
 
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  Get.back(); // Close bottom sheet
-                  Get.to(() => OrderDetailsScreen(), arguments: {
-                    'orderModel': currentOrder,
+                  // Close bottom sheet first, then navigate
+                  if (Get.isBottomSheetOpen == true || Navigator.canPop(context)) {
+                    Get.back(); // Close bottom sheet
+                  }
+                  // Small delay to ensure bottom sheet is closed
+                  Future.delayed(const Duration(milliseconds: 100), () {
+                    Get.off(() => OrderDetailsScreen(), arguments: {
+                      'orderModel': currentOrder,
+                    });
                   });
                 });
               }

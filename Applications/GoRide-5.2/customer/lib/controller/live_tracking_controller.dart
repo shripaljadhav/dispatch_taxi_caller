@@ -91,7 +91,9 @@ class LiveTrackingController extends GetxController {
     if (orderModel.value.id == null || driverUserModel.value.location == null) return;
     
     if (Constant.selectedMapType != 'osm') {
-      if (orderModel.value.status == Constant.rideInProgress) {
+      if (orderModel.value.status == Constant.rideInProgress || 
+          orderModel.value.status == Constant.rideStarted ||
+          orderModel.value.status == 'Ride Started') {
         getPolyline(
             sourceLatitude: driverUserModel.value.location!.latitude,
             sourceLongitude: driverUserModel.value.location!.longitude,
@@ -105,7 +107,9 @@ class LiveTrackingController extends GetxController {
             destinationLongitude: orderModel.value.sourceLocationLAtLng?.longitude ?? 0.0);
       }
     } else {
-      if (orderModel.value.status == Constant.rideInProgress) {
+      if (orderModel.value.status == Constant.rideInProgress || 
+          orderModel.value.status == Constant.rideStarted ||
+          orderModel.value.status == 'Ride Started') {
         getOSMPolyline(
           GeoPoint(latitude: driverUserModel.value.location!.latitude!, longitude: driverUserModel.value.location!.longitude!),
           GeoPoint(latitude: orderModel.value.destinationLocationLAtLng?.latitude ?? 0.0, longitude: orderModel.value.destinationLocationLAtLng?.longitude ?? 0.0),
@@ -174,9 +178,10 @@ class LiveTrackingController extends GetxController {
   @override
   void onClose() {
     _orderPollingTimer?.cancel();
-    _driverLocationSubscription?.cancel();
+    _driverLocationPollingTimer?.cancel();
     _wsOrderSubscription?.cancel();
     _wsDriverLocationSubscription?.cancel();
+    _intercityOrderSubscription?.cancel();
     _ws.disconnect();
     ShowToastDialog.closeLoader();
     super.onClose();
@@ -190,7 +195,7 @@ class LiveTrackingController extends GetxController {
   RxString type = "".obs;
   RxString eta = "".obs; // Estimated time of arrival
   Timer? _orderPollingTimer;
-  // _driverLocationSubscription already declared above, removing duplicate
+  Timer? _driverLocationPollingTimer; // Timer for polling driver location (separate from WebSocket subscription)
   final ApiService _apiService = ApiService.instance;
 
   getArgument() async {
@@ -215,11 +220,39 @@ class LiveTrackingController extends GetxController {
               // Update driver location from WebSocket
               final latitude = message['latitude'] as double?;
               final longitude = message['longitude'] as double?;
+              final rotation = (message['rotation'] as num?)?.toDouble() ?? 
+                              (message['bearing'] as num?)?.toDouble() ?? 
+                              driverUserModel.value.rotation ?? 0.0;
+              
               if (latitude != null && longitude != null) {
+                // Calculate bearing if rotation not provided
+                double? calculatedBearing;
+                if (driverUserModel.value.location?.latitude != null && 
+                    driverUserModel.value.location?.longitude != null) {
+                  calculatedBearing = _calculateBearing(
+                    driverUserModel.value.location!.latitude!,
+                    driverUserModel.value.location!.longitude!,
+                    latitude,
+                    longitude,
+                  );
+                }
+                
+                // Update driver location and rotation
                 driverUserModel.value.location?.latitude = latitude;
                 driverUserModel.value.location?.longitude = longitude;
-                driverUserModel.update((val) {});
+                driverUserModel.value.rotation = rotation != 0.0 ? rotation : (calculatedBearing ?? 0.0);
+                
+                // Update marker with smooth animation
+                _updateDriverMarker(
+                  latitude: latitude,
+                  longitude: longitude,
+                  rotation: driverUserModel.value.rotation ?? 0.0,
+                );
+                
+                driverUserModel.refresh();
                 _updatePolyline();
+                
+                debugPrint('🚗 [LiveTrackingController] Driver location updated: ($latitude, $longitude) rotation: ${driverUserModel.value.rotation}');
               }
             } catch (e) {
               debugPrint('⚠️ [LiveTrackingController] Error parsing driver location: $e');
@@ -228,12 +261,40 @@ class LiveTrackingController extends GetxController {
         });
         
         // Fallback: Poll driver location every 5 seconds
-        Timer.periodic(const Duration(seconds: 5), (_) async {
+        _driverLocationPollingTimer?.cancel();
+        _driverLocationPollingTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
           if (argumentOrderModel.driverId != null) {
             try {
               final driver = await _api.getDriver(argumentOrderModel.driverId!);
               if (driver != null) {
+                // Calculate bearing if driver moved
+                double? calculatedBearing;
+                if (driverUserModel.value.location?.latitude != null && 
+                    driverUserModel.value.location?.longitude != null &&
+                    driver.location?.latitude != null &&
+                    driver.location?.longitude != null) {
+                  calculatedBearing = _calculateBearing(
+                    driverUserModel.value.location!.latitude!,
+                    driverUserModel.value.location!.longitude!,
+                    driver.location!.latitude!,
+                    driver.location!.longitude!,
+                  );
+                }
+                
                 driverUserModel.value = driver;
+                if (calculatedBearing != null && driver.rotation == null) {
+                  driverUserModel.value.rotation = calculatedBearing;
+                }
+                
+                // Update marker
+                if (driver.location != null) {
+                  _updateDriverMarker(
+                    latitude: driver.location!.latitude!,
+                    longitude: driver.location!.longitude!,
+                    rotation: driverUserModel.value.rotation ?? 0.0,
+                  );
+                }
+                
                 _updatePolyline();
               }
             } catch (e) {
@@ -261,11 +322,38 @@ class LiveTrackingController extends GetxController {
                   try {
                     final latitude = message['latitude'] as double?;
                     final longitude = message['longitude'] as double?;
+                    final rotation = (message['rotation'] as num?)?.toDouble() ?? 
+                                    (message['bearing'] as num?)?.toDouble() ?? 
+                                    driverUserModel.value.rotation ?? 0.0;
+                    
                     if (latitude != null && longitude != null) {
+                      // Calculate bearing if rotation not provided
+                      double? calculatedBearing;
+                      if (driverUserModel.value.location?.latitude != null && 
+                          driverUserModel.value.location?.longitude != null) {
+                        calculatedBearing = _calculateBearing(
+                          driverUserModel.value.location!.latitude!,
+                          driverUserModel.value.location!.longitude!,
+                          latitude,
+                          longitude,
+                        );
+                      }
+                      
                       driverUserModel.value.location?.latitude = latitude;
                       driverUserModel.value.location?.longitude = longitude;
-                      driverUserModel.update((val) {});
+                      driverUserModel.value.rotation = rotation != 0.0 ? rotation : (calculatedBearing ?? 0.0);
+                      
+                      // Update marker with smooth animation
+                      _updateDriverMarker(
+                        latitude: latitude,
+                        longitude: longitude,
+                        rotation: driverUserModel.value.rotation ?? 0.0,
+                      );
+                      
+                      driverUserModel.refresh();
                       _updateIntercityPolyline();
+                      
+                      debugPrint('🚗 [LiveTrackingController] Intercity driver location updated: ($latitude, $longitude)');
                     }
                   } catch (e) {
                     debugPrint('⚠️ [LiveTrackingController] Error parsing driver location: $e');
@@ -323,12 +411,14 @@ class LiveTrackingController extends GetxController {
             id: "Destination",
             descriptor: destinationIcon!,
             rotation: 0.0);
-        addMarker(
-            latitude: driverUserModel.value.location!.latitude,
-            longitude: driverUserModel.value.location!.longitude,
-            id: "Driver",
-            descriptor: driverIcon!,
-            rotation: driverUserModel.value.rotation);
+        // Use _updateDriverMarker for smooth animation
+        if (driverUserModel.value.location != null) {
+          _updateDriverMarker(
+            latitude: driverUserModel.value.location!.latitude!,
+            longitude: driverUserModel.value.location!.longitude!,
+            rotation: driverUserModel.value.rotation ?? 0.0,
+          );
+        }
 
         _addPolyLine(polylineCoordinates);
       } else {
@@ -344,12 +434,14 @@ class LiveTrackingController extends GetxController {
             id: "Destination",
             descriptor: destinationIcon!,
             rotation: 0.0);
-        addMarker(
-            latitude: driverUserModel.value.location!.latitude,
-            longitude: driverUserModel.value.location!.longitude,
-            id: "Driver",
-            descriptor: driverIcon!,
-            rotation: driverUserModel.value.rotation);
+        // Use _updateDriverMarker for smooth animation
+        if (driverUserModel.value.location != null) {
+          _updateDriverMarker(
+            latitude: driverUserModel.value.location!.latitude!,
+            longitude: driverUserModel.value.location!.longitude!,
+            rotation: driverUserModel.value.rotation ?? 0.0,
+          );
+        }
 
         _addPolyLine(polylineCoordinates);
       }
@@ -360,8 +452,71 @@ class LiveTrackingController extends GetxController {
 
   addMarker({required double? latitude, required double? longitude, required String id, required BitmapDescriptor descriptor, required double? rotation}) {
     MarkerId markerId = MarkerId(id);
-    Marker marker = Marker(markerId: markerId, icon: descriptor, position: LatLng(latitude ?? 0.0, longitude ?? 0.0), rotation: rotation ?? 0.0);
+    Marker marker = Marker(
+      markerId: markerId, 
+      icon: descriptor, 
+      position: LatLng(latitude ?? 0.0, longitude ?? 0.0), 
+      rotation: rotation ?? 0.0,
+      anchor: const Offset(0.5, 0.5), // Center the icon
+      flat: true, // Make marker flat (rotate with map)
+      consumeTapEvents: true,
+    );
     markers[markerId] = marker;
+    markers.refresh(); // Trigger reactive update
+  }
+  
+  /// Update driver marker with smooth animation
+  void _updateDriverMarker({
+    required double latitude,
+    required double longitude,
+    required double rotation,
+  }) {
+    if (driverIcon == null) return;
+    
+    MarkerId markerId = const MarkerId('Driver');
+    Marker marker = Marker(
+      markerId: markerId,
+      icon: driverIcon!,
+      position: LatLng(latitude, longitude),
+      rotation: rotation,
+      anchor: const Offset(0.5, 0.5), // Center the icon
+      flat: true, // Make marker flat (rotate with map)
+      consumeTapEvents: true,
+      infoWindow: InfoWindow(
+        title: driverUserModel.value.fullName ?? 'Driver',
+        snippet: 'Tap for details',
+      ),
+    );
+    
+    markers[markerId] = marker;
+    markers.refresh(); // Trigger reactive update for smooth animation
+    
+    // Optionally: Animate camera to follow driver (uncomment if needed)
+    // _animateCameraToDriver(latitude, longitude);
+  }
+  
+  /// Calculate bearing between two points
+  double _calculateBearing(double lat1, double lon1, double lat2, double lon2) {
+    final dLon = (lon2 - lon1) * (pi / 180);
+    final lat1Rad = lat1 * (pi / 180);
+    final lat2Rad = lat2 * (pi / 180);
+    
+    final y = sin(dLon) * cos(lat2Rad);
+    final x = cos(lat1Rad) * sin(lat2Rad) - sin(lat1Rad) * cos(lat2Rad) * cos(dLon);
+    
+    final bearing = atan2(y, x);
+    return (bearing * (180 / pi) + 360) % 360;
+  }
+  
+  /// Animate camera to follow driver (optional)
+  void _animateCameraToDriver(double latitude, double longitude) {
+    if (mapController == null) return;
+    
+    mapController!.animateCamera(
+      CameraUpdate.newLatLng(
+        LatLng(latitude, longitude),
+      ),
+    );
   }
 
   addMarkerSetup() async {

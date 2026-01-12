@@ -173,7 +173,9 @@ class AcceptedFreightOrders extends StatelessWidget {
                     ),
                   );
                 });
-      },
-    );
+            },
+          );
+        },
+      );
   }
 }

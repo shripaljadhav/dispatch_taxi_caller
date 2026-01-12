@@ -8,19 +8,30 @@ import 'package:flutter/foundation.dart';
 /// Can use either API polling or Firebase streams
 class OrderStreamAdapter {
   /// Get orders stream using API polling
+  /// 
+  /// Parameters:
+  /// - [userId]: The user ID to fetch orders for
+  /// - [statuses]: Optional list of order statuses to filter by
+  /// - [paymentStatus]: Optional payment status filter (true = paid, false = unpaid, null = all)
+  /// - [useApi]: Whether to use API polling (default: true)
   static Stream<List<OrderModel>> getOrdersStream({
     required String userId,
     List<String>? statuses,
     bool? paymentStatus,
-    bool useApi = true, // Toggle to use API or Firebase (for gradual migration)
+    bool useApi = true,
   }) {
+    debugPrint(
+        '🔍 [OrderStreamAdapter] getOrdersStream called: userId=$userId, statuses=$statuses, paymentStatus=$paymentStatus, useApi=$useApi');
     if (useApi) {
       // Use API polling service - primary method
-      return OrderPollingService.instance.startPolling(
+      final stream = OrderPollingService.instance.startPolling(
         userId: userId,
         statuses: statuses,
         paymentStatus: paymentStatus,
       );
+      debugPrint(
+          '✅ [OrderStreamAdapter] Stream created, returning to StreamBuilder');
+      return stream;
     } else {
       // Firebase fallback - only for gradual migration/testing
       // Should be removed once API is fully stable
@@ -53,4 +64,3 @@ class OrderStreamAdapter {
     );
   }
 }
-

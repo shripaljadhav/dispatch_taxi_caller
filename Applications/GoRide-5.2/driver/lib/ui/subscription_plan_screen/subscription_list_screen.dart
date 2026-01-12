@@ -7,6 +7,7 @@ import 'package:driver/payment/rozorpayConroller.dart';
 import 'package:driver/themes/app_colors.dart';
 import 'package:driver/themes/button_them.dart';
 import 'package:driver/themes/responsive.dart';
+import 'package:driver/ui/dashboard_screen.dart';
 import 'package:driver/utils/DarkThemeProvider.dart';
 import 'package:driver/utils/network_image_widget.dart';
 import 'package:flutter/material.dart';
@@ -30,12 +31,24 @@ class SubscriptionListScreen extends StatelessWidget {
                 : AppBar(
                     backgroundColor: AppColors.primary,
                     title: Text(
-                      "Choose Subscription Plan",
+                      "Choose Subscription Plan".tr,
                       style: GoogleFonts.poppins(
                         color: Colors.white,
                       ),
                     ),
                     centerTitle: true,
+                    leading: IconButton(
+                      icon: const Icon(Icons.arrow_back, color: Colors.white),
+                      onPressed: () {
+                        if (Navigator.canPop(context)) {
+                          Get.back();
+                        } else {
+                          // If no previous route, navigate to dashboard
+                          Get.offAll(() => const DashBoardScreen());
+                        }
+                      },
+                      tooltip: 'Back'.tr,
+                    ),
                   ),
             body: Column(
               children: [

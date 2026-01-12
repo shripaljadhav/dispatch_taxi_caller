@@ -12,7 +12,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 class WithDrawHistoryScreen extends StatelessWidget {
-  const WithDrawHistoryScreen({super.key});
+   WithDrawHistoryScreen({super.key});
   
   final ApiRepository _api = ApiRepository();
 
@@ -44,7 +44,7 @@ class WithDrawHistoryScreen extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.only(top: 20, left: 10, right: 10),
                 child: FutureBuilder<List<WithdrawModel>>(
-                    future: _api.getWithdrawRequests(),
+                    future: _api.getWithdrawRequests().then((maps) => maps.map((map) => WithdrawModel.fromJson(map)).toList()),
                     builder: (context, snapshot) {
                       switch (snapshot.connectionState) {
                         case ConnectionState.waiting:

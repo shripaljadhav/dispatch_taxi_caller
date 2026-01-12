@@ -47,7 +47,11 @@ class OrderStatusListener {
       OrderStatus status;
       if (order.status == 'Ride Placed') {
         status = OrderStatus.ridePlaced;
-      } else if (order.status == 'Ride InProgress' || order.status == 'Ride Active') {
+      } else if (order.status == 'Driver Accepted' || 
+                 order.status == 'Driver Arrived' ||
+                 order.status == 'Ride InProgress' || 
+                 order.status == 'Ride Active' ||
+                 order.status == 'Ride Started') {
         status = OrderStatus.rideAccepted;
       } else if (order.status == 'Ride Completed') {
         status = OrderStatus.rideCompleted;

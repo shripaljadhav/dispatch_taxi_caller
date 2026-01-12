@@ -16,10 +16,15 @@ class ReferralController extends GetxController {
 
   getReferralCode() async {
     try {
-      // Load referral settings from API
-      final response = await ApiService.instance.get('/settings/referral', requireAuth: false);
+      // Load referral code from API - use mobile/referrals/my-code endpoint
+      final response = await ApiService.instance.get('/mobile/referrals/my-code', requireAuth: true);
       if (response.success && response.data != null) {
-        referralModel.value = ReferralModel.fromJson(response.data as Map<String, dynamic>);
+        // Map the API response to ReferralModel format
+        final data = response.data as Map<String, dynamic>;
+        referralModel.value = ReferralModel(
+          referralCode: data['code']?.toString(),
+          referralAmount: data['total_earnings']?.toString() ?? '0',
+        );
       }
     } catch (e) {
       debugPrint('❌ [ReferralController] Error loading referral: $e');

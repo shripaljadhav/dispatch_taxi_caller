@@ -1,0 +1,112 @@
+<?php
+namespace App\Services;
+use App\Models\Order;
+use App\Models\OrderStop;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+
+class MultiStopRideService {
+    public function addStops(int $orderId, array $stops): array {
+        DB::beginTransaction();
+        try {
+            if (!Schema::hasTable('order_stops')) {
+                DB::rollBack();
+                return ['success' => false, 'error' => 'Multi-stop feature not available'];
+            }
+
+            $order = Order::find($orderId);
+            if (!$order) {
+                DB::rollBack();
+                return ['success' => false, 'error' => 'Order not found'];
+            }
+            
+            foreach ($stops as $index => $stop) {
+                OrderStop::create([
+                    'order_id' => $orderId,
+                    'stop_order' => $index + 1,
+                    'sequence' => $index + 1, // Also set sequence for compatibility
+                    'latitude' => $stop['latitude'],
+                    'longitude' => $stop['longitude'],
+                    'address' => $stop['address'],
+                    'location_name' => $stop['location_name'] ?? null,
+                    'instructions' => $stop['instructions'] ?? null,
+                    'stop_type' => $stop['stop_type'] ?? 'waypoint',
+                    'additional_charge' => $stop['additional_charge'] ?? 0,
+                ]);
+            }
+            
+            $order->is_multi_stop = true;
+            $order->total_stops = count($stops);
+            $order->save();
+            
+            DB::commit();
+            return ['success' => true, 'data' => ['stops_added' => count($stops)]];
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Add stops failed', ['error' => $e->getMessage()]);
+            return ['success' => false, 'error' => 'Failed to add stops'];
+        }
+    }
+    
+    public function getStops(int $orderId): array {
+        try {
+            // Check if order_stops table exists
+            if (!\Illuminate\Support\Facades\Schema::hasTable('order_stops')) {
+                return ['success' => true, 'data' => []];
+            }
+
+            $stops = OrderStop::where('order_id', $orderId)
+                ->orderBy('stop_order')
+                ->get()
+                ->map(fn($s) => [
+                    'id' => $s->id,
+                    'order' => $s->stop_order,
+                    'address' => $s->address,
+                    'location_name' => $s->location_name,
+                    'latitude' => $s->latitude,
+                    'longitude' => $s->longitude,
+                    'status' => $s->status,
+                    'arrived_at' => $s->arrived_at?->format('Y-m-d H:i:s'),
+                    'completed_at' => $s->completed_at?->format('Y-m-d H:i:s'),
+                ]);
+            
+            return ['success' => true, 'data' => $stops];
+        } catch (\Exception $e) {
+            Log::error('Get stops failed', ['error' => $e->getMessage()]);
+            // Return empty stops instead of error to prevent 500
+            return ['success' => true, 'data' => []];
+        }
+    }
+    
+    public function updateStopStatus(int $stopId, string $status): array {
+        DB::beginTransaction();
+        try {
+            if (!Schema::hasTable('order_stops')) {
+                DB::rollBack();
+                return ['success' => false, 'error' => 'Multi-stop feature not available'];
+            }
+
+            $stop = OrderStop::find($stopId);
+            if (!$stop) {
+                DB::rollBack();
+                return ['success' => false, 'error' => 'Stop not found'];
+            }
+            
+            $stop->status = $status;
+            if ($status === 'arrived') {
+                $stop->arrived_at = now();
+            } elseif ($status === 'completed') {
+                $stop->completed_at = now();
+            }
+            $stop->save();
+            
+            DB::commit();
+            return ['success' => true, 'data' => ['stop_id' => $stopId, 'status' => $status]];
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Update stop status failed', ['error' => $e->getMessage()]);
+            return ['success' => false, 'error' => 'Failed to update stop status'];
+        }
+    }
+}

@@ -132,6 +132,15 @@ class OtpScreen extends StatelessWidget {
                               await FirebaseAuth.instance.signInWithCredential(credential).then((value) async {
                                 if (value.additionalUserInfo!.isNewUser) {
                                   print("----->new user");
+                                  
+                                  // Verify Firebase user is set before navigating
+                                  final firebaseUser = FirebaseAuth.instance.currentUser;
+                                  if (firebaseUser == null) {
+                                    ShowToastDialog.closeLoader();
+                                    ShowToastDialog.showToast("Authentication failed. Please try again.".tr);
+                                    return;
+                                  }
+                                  
                                   UserModel userModel = UserModel();
                                   userModel.id = value.user!.uid;
                                   userModel.countryCode = controller.countryCode.value;
@@ -139,14 +148,21 @@ class OtpScreen extends StatelessWidget {
                                   userModel.loginType = Constant.phoneLoginType;
 
                                   ShowToastDialog.closeLoader();
+                                  
+                                  // Small delay to ensure Firebase state is persisted
+                                  await Future.delayed(const Duration(milliseconds: 300));
+                                  
                                   Get.to(const InformationScreen(), arguments: {
                                     "userModel": userModel,
                                   });
                                 } else {
                                   print("----->old user");
                                   // Exchange Firebase token for JWT
+                                  // Pass country code and phone number to ensure correct parsing
                                   final authResult = await AuthService.instance.exchangeFirebaseTokenForJWT(
                                     userType: 'customer',
+                                    phoneNumber: controller.phoneNumber.value,
+                                    countryCode: controller.countryCode.value,
                                   );
                                   
                                   // Verify token was saved before proceeding

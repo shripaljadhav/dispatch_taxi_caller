@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Airport;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * @OA\Tag(
+ *     name="Airports",
+ *     description="API endpoints for airport management"
+ * )
+ * 
+ * AirportController
+ * 
+ * REST API endpoints for airport management.
+ */
+class AirportController extends Controller
+{    public function __construct()
+    {
+            }
+
+    /**
+     * Display a listing of airports.
+     */
+    public function index(Request $request)
+    {
+        try {
+            $query = Airport::query();
+
+            // Search
+            if ($request->has('search')) {
+                $search = $request->get('search');
+                $query->where('airport_name', 'like', "%{$search}%")
+                      ->orWhere('city', 'like', "%{$search}%")
+                      ->orWhere('country', 'like', "%{$search}%");
+            }
+
+            // Filter by active
+            if ($request->has('is_active')) {
+                $query->where('is_active', $request->boolean('is_active'));
+            }
+
+            // Filter by deleted
+            if ($request->has('is_deleted') && $request->boolean('is_deleted')) {
+                $query->onlyTrashed();
+            } else {
+                $query->whereNull('deleted_at');
+            }
+
+            // Sort
+            $sortBy = $request->get('sort_by', 'created_at');
+            $sortOrder = $request->get('sort_order', 'desc');
+            $query->orderBy($sortBy, $sortOrder);
+
+            // Pagination
+            $perPage = min($request->get('per_page', 15), 1000);
+            $airports = $query->paginate($perPage);
+
+            return response()->json(['success' => false, 'message' => 'Failed to fetch airports', 'data' => null], 200);
+            }
+
+            return response()->json(['success' => false, 'message' => 'Failed to fetch airport', 'data' => null], 200);
+            }
+
+            $validator = Validator::make($request->all(), [
+                'airport_name' => 'sometimes|string|max:255',
+                'country' => 'sometimes|string|max:255',
+                'city' => 'sometimes|string|max:255',
+                'latitude' => 'sometimes|numeric',
+                'longitude' => 'sometimes|numeric',
+                'is_active' => 'boolean',
+            ]);
+
+            if ($validator->fails()) {
+                return response()->json(['success' => false, 'message' => 'Validation failed', 'data' => null], 200);
+            }
+
+            $airport->delete();
+
+            // Dual write to Firebase if enabled
+            if (config('firebase_client.enabled', false)) {
+                try {
+                    $this->dualWriteService->delete('airports', $airport->id);
+                } catch (\Exception $e) {
+                    Log::warning('Failed to sync airport deletion to Firebase', ['error' => $e->getMessage()]);
+                }
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Airport deleted successfully',
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error deleting airport', ['error' => $e->getMessage()]);
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to delete airport',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+}
+
+

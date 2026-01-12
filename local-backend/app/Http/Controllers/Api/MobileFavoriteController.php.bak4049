@@ -1,0 +1,104 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\FavoriteLocation;
+use App\Models\Customer;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * @OA\Tag(
+ *     name="Mobile Favorites",
+ *     description="Mobile API endpoints for favorite locations management"
+ * )
+ * 
+ * MobileFavoriteController
+ * 
+ * Mobile API endpoints for favorite locations management
+ */
+class MobileFavoriteController extends Controller
+{
+    /**
+     * Get authenticated customer from request
+     */
+    private function getAuthenticatedCustomer(Request $request)
+    {
+        $apiUser = $request->get('api_user');
+        
+        if ($apiUser && isset($apiUser['data'])) {
+            $userData = $apiUser['data'];
+            $userId = $userData['user_id'] ?? null;
+            $userType = $userData['user_type'] ?? null;
+            
+            if ($userId && $userType === 'customer') {
+                return Customer::find($userId);
+            }
+        }
+        
+        $user = auth()->user();
+        if ($user instanceof Customer) {
+            return $user;
+        }
+        
+        if ($user && $user->id) {
+            return Customer::find($user->id);
+        }
+        
+        return null;
+    }
+
+    /**
+     * @OA\Get(
+     *     path="/mobile/favorites",
+     *     summary="Get favorite locations",
+     *     description="Retrieves all favorite locations for the authenticated customer",
+     *     tags={"Mobile Favorites"},
+     *     security={{"bearerAuth": {}}},
+     *     @OA\Response(
+     *         response=200,
+     *         description="Favorite locations retrieved successfully",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="data", type="array", @OA\Items(type="object"))
+     *         )
+     *     ),
+     *     @OA\Response(response=401, description="Customer not authenticated"),
+     *     @OA\Response(response=500, description="Server error")
+     * )
+     * 
+     * Get all favorite locations for authenticated customer
+     * 
+     * GET /api/mobile/favorites
+     */
+    public function index(Request $request)
+    {
+        try {
+            $customer = $this->getAuthenticatedCustomer($request);
+            
+            if (!$customer) {
+                return response()->json(['success' => false, 'message' => 'Customer not found or not authenticated', 'data' => null], 200);
+        } catch (\Exception $e) {
+            Log::error('Error updating favorite location', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json(['success' => false, 'message' => 'Failed to update favorite location', 'data' => null], 200);
+        } catch (\Exception $e) {
+            Log::error('Error deleting favorite location', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to delete favorite location',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+}

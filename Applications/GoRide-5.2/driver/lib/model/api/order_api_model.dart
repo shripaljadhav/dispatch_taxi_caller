@@ -171,38 +171,115 @@ class OrderApiModel {
         orderData['updateDate'] = DateTime.now();
       }
 
-      // Nested objects - convert service.id to string if it's an int
+      // Nested objects - handle String (JSON) or Map
       if (json['service'] != null) {
-        final serviceData = Map<String, dynamic>.from(json['service'] as Map);
-        // Convert id to string if it's an int
-        if (serviceData['id'] != null) {
-          serviceData['id'] = serviceData['id'].toString();
+        dynamic serviceValue = json['service'];
+        if (serviceValue is String) {
+          try {
+            serviceValue = jsonDecode(serviceValue);
+          } catch (e) {
+            print('⚠️ [OrderApiModel] Failed to parse service JSON string: $e');
+            serviceValue = null;
+          }
         }
-        orderData['service'] = serviceData;
+        if (serviceValue is Map) {
+          final serviceData = Map<String, dynamic>.from(serviceValue);
+          // Convert id to string if it's an int
+          if (serviceData['id'] != null) {
+            serviceData['id'] = serviceData['id'].toString();
+          }
+          orderData['service'] = serviceData;
+        }
       }
       
       if (json['zone'] != null) {
-        orderData['zone'] = json['zone'];
+        dynamic zoneValue = json['zone'];
+        if (zoneValue is String) {
+          try {
+            zoneValue = jsonDecode(zoneValue);
+          } catch (e) {
+            print('⚠️ [OrderApiModel] Failed to parse zone JSON string: $e');
+            zoneValue = null;
+          }
+        }
+        if (zoneValue is Map) {
+          orderData['zone'] = zoneValue;
+        }
       }
       
       if (json['admin_commission'] != null || json['adminCommission'] != null) {
-        orderData['adminCommission'] = json['admin_commission'] ?? json['adminCommission'];
+        dynamic adminCommValue = json['admin_commission'] ?? json['adminCommission'];
+        if (adminCommValue is String) {
+          try {
+            adminCommValue = jsonDecode(adminCommValue);
+          } catch (e) {
+            print('⚠️ [OrderApiModel] Failed to parse adminCommission JSON string: $e');
+            adminCommValue = null;
+          }
+        }
+        if (adminCommValue is Map) {
+          orderData['adminCommission'] = adminCommValue;
+        }
       }
       
       if (json['coupon'] != null) {
-        orderData['coupon'] = json['coupon'];
+        dynamic couponValue = json['coupon'];
+        if (couponValue is String) {
+          try {
+            couponValue = jsonDecode(couponValue);
+          } catch (e) {
+            print('⚠️ [OrderApiModel] Failed to parse coupon JSON string: $e');
+            couponValue = null;
+          }
+        }
+        if (couponValue is Map) {
+          orderData['coupon'] = couponValue;
+        }
       }
       
       if (json['some_one_else'] != null || json['someOneElse'] != null) {
-        orderData['someOneElse'] = json['some_one_else'] ?? json['someOneElse'];
+        dynamic someOneElseValue = json['some_one_else'] ?? json['someOneElse'];
+        if (someOneElseValue is String) {
+          try {
+            someOneElseValue = jsonDecode(someOneElseValue);
+          } catch (e) {
+            print('⚠️ [OrderApiModel] Failed to parse someOneElse JSON string: $e');
+            someOneElseValue = null;
+          }
+        }
+        if (someOneElseValue is Map) {
+          orderData['someOneElse'] = someOneElseValue;
+        }
       }
       
       if (json['tax_list'] != null || json['taxList'] != null) {
-        orderData['taxList'] = json['tax_list'] ?? json['taxList'];
+        dynamic taxListValue = json['tax_list'] ?? json['taxList'];
+        if (taxListValue is String) {
+          try {
+            taxListValue = jsonDecode(taxListValue);
+          } catch (e) {
+            print('⚠️ [OrderApiModel] Failed to parse taxList JSON string: $e');
+            taxListValue = null;
+          }
+        }
+        if (taxListValue is List) {
+          orderData['taxList'] = taxListValue;
+        }
       }
       
       if (json['vehicle_information'] != null || json['vehicleInformation'] != null) {
-        orderData['vehicleInformation'] = json['vehicle_information'] ?? json['vehicleInformation'];
+        dynamic vehicleInfoValue = json['vehicle_information'] ?? json['vehicleInformation'];
+        if (vehicleInfoValue is String) {
+          try {
+            vehicleInfoValue = jsonDecode(vehicleInfoValue);
+          } catch (e) {
+            print('⚠️ [OrderApiModel] Failed to parse vehicleInformation JSON string: $e');
+            vehicleInfoValue = null;
+          }
+        }
+        if (vehicleInfoValue is Map) {
+          orderData['vehicleInformation'] = vehicleInfoValue;
+        }
       }
 
       // Ensure required fields are present

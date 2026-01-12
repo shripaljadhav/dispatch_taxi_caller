@@ -21,7 +21,20 @@ class OrderApiModel {
       // Basic fields - ensure all IDs are strings
       orderData['id'] = _toString(json['id']) ?? _toString(json['firebase_id']);
       orderData['userId'] = _toString(json['customer_id']);
-      orderData['driverId'] = _toString(json['driver_id']);
+      // Handle driver_id - can be int or string, ensure it's converted to string
+      final driverIdRaw = json['driver_id'];
+      print('🔍 [ORDER_API] Raw driver_id from JSON: $driverIdRaw (type: ${driverIdRaw.runtimeType})');
+      if (driverIdRaw != null) {
+        final driverIdStr = _toString(driverIdRaw);
+        print('🔍 [ORDER_API] Converted driver_id to string: $driverIdStr (type: ${driverIdStr.runtimeType})');
+        orderData['driverId'] = driverIdStr;
+        // Also set driver_id for backward compatibility
+        orderData['driver_id'] = driverIdStr;
+      } else {
+        print('⚠️ [ORDER_API] driver_id is null in JSON');
+        orderData['driverId'] = null;
+        orderData['driver_id'] = null;
+      }
       orderData['serviceId'] = _toString(json['service_id']);
       orderData['zoneId'] = _toString(json['zone_id']);
       
@@ -231,9 +244,13 @@ class OrderApiModel {
       }
 
       print('🔍 [ORDER_API] Order data prepared, attempting to create OrderModel...');
-      print('🔍 [ORDER_API] Sample fields: id=${orderData['id']} (${orderData['id'].runtimeType}), userId=${orderData['userId']} (${orderData['userId'].runtimeType}), duration=${orderData['duration']} (${orderData['duration'].runtimeType})');
+      print('🔍 [ORDER_API] Sample fields: id=${orderData['id']} (${orderData['id'].runtimeType}), userId=${orderData['userId']} (${orderData['userId'].runtimeType}), driverId=${orderData['driverId']} (${orderData['driverId'].runtimeType})');
+      print('🔍 [ORDER_API] Full orderData keys: ${orderData.keys.toList()}');
+      print('🔍 [ORDER_API] orderData[\'driverId\']: ${orderData['driverId']}');
+      print('🔍 [ORDER_API] orderData[\'driver_id\']: ${orderData['driver_id']}');
       final order = OrderModel.fromJson(orderData);
-      print('✅ [ORDER_API] Order created successfully, ID: ${order.id}');
+      print('✅ [ORDER_API] Order created successfully, ID: ${order.id}, DriverId: ${order.driverId}');
+      print('🔍 [ORDER_API] OrderModel.driverId after fromJson: ${order.driverId} (type: ${order.driverId?.runtimeType})');
       return order;
     } catch (e, stackTrace) {
       print('❌ [ORDER_API] Error converting order from API: $e');

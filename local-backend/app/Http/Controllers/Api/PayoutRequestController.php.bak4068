@@ -1,0 +1,277 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Order;
+use App\Models\Driver;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
+
+/**
+ * @OA\Tag(
+ *     name="Payout Requests",
+ *     description="API endpoints for payout request management"
+ * )
+ */
+class PayoutRequestController extends Controller
+{
+    /**
+     * Display a listing of payout requests.
+     * 
+     * GET /api/payout-requests
+     * 
+     * Query parameters:
+     * - user_id: Filter by driver ID
+     * - status: Filter by payment status
+     * - sort_by: Field to sort by (default: created_at)
+     * - sort_order: Sort direction (asc/desc, default: desc)
+     * - per_page: Number of records per page (default: 100)
+     */
+    public function index(Request $request)
+    {
+        try {
+            // Payout requests are stored in orders table
+            // payment_status is tinyint(1): 0 = pending, 1 = paid/approved
+            // We'll treat 0 as pending payout request
+            $query = Order::whereNotNull('driver_id')
+                ->where('payment_status', 0); // 0 = pending payout
+
+            // Filter by user_id (driver_id)
+            if ($request->has('user_id')) {
+                $query->where('driver_id', $request->get('user_id'));
+            }
+
+            // Filter by status
+            if ($request->has('status')) {
+                $status = $request->get('status');
+                // Map string status to integer: pending=0, paid/approved=1, rejected=2
+                if ($status === 'pending') {
+                    $query->where('payment_status', 0);
+                } elseif ($status === 'paid' || $status === 'approved') {
+                    $query->where('payment_status', 1);
+                } elseif ($status === 'rejected') {
+                    $query->where('payment_status', 2);
+                } else {
+                    $query->where('payment_status', $status);
+                }
+            }
+
+            // Sorting
+            $sortBy = $request->get('sort_by', 'created_at');
+            $sortOrder = $request->get('sort_order', 'desc');
+            $query->orderBy($sortBy, $sortOrder);
+
+            // Pagination
+            $perPage = $request->get('per_page', 100);
+            if ($perPage > 1000) {
+                $perPage = 1000;
+            }
+
+            // Eager load driver relationship
+            $orders = $query->with('driver')->paginate($perPage);
+
+            // Transform to payout request format
+            $payoutRequests = $orders->map(function ($order) {
+                $driverName = null;
+                if ($order->driver) {
+                    $driverName = $order->driver->full_name ?? 
+                                  ($order->driver->first_name . ' ' . $order->driver->last_name);
+                }
+                
+                return [
+                    'id' => $order->id,
+                    'firebase_id' => $order->firebase_id,
+                    'driver_id' => $order->driver_id,
+                    'driverName' => $driverName,
+                    'userId' => $order->driver_id, // Alias for backward compatibility
+                    'user_id' => $order->driver_id, // Alias for backward compatibility
+                    'amount' => $order->final_rate ?? $order->offer_rate ?? 0,
+                    'note' => '', // Note field doesn't exist in orders table
+                    'payment_status' => $this->mapPaymentStatus($order->payment_status),
+                    'admin_note' => $order->admin_note ?? '',
+                    'created_at' => $order->created_at ? $order->created_at->toDateTimeString() : null,
+                    'created_date' => ($order->created_date ?? $order->created_at) ? 
+                                      ($order->created_date ?? $order->created_at)->toDateTimeString() : null,
+                ];
+            });
+
+            return response()->json([
+                'success' => true,
+                'data' => $payoutRequests->toArray(),
+                'pagination' => [
+                    'current_page' => $orders->currentPage(),
+                    'per_page' => $orders->perPage(),
+                    'total' => $orders->total(),
+                    'last_page' => $orders->lastPage(),
+                ],
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error fetching payout requests', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch payout requests',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Display the specified payout request.
+     * 
+     * GET /api/payout-requests/{id}
+     */
+    public function show($id)
+    {
+        try {
+            $order = Order::findOrFail($id);
+
+            $payoutRequest = [
+                'id' => $order->id,
+                'firebase_id' => $order->firebase_id,
+                'driver_id' => $order->driver_id,
+                'userId' => $order->driver_id, // Alias for backward compatibility
+                'user_id' => $order->driver_id, // Alias for backward compatibility
+                'amount' => $order->final_rate ?? $order->offer_rate ?? 0,
+                'note' => '', // Note field doesn't exist in orders table
+                'payment_status' => $this->mapPaymentStatus($order->payment_status),
+                'admin_note' => $order->admin_note ?? '',
+                'created_at' => $order->created_at,
+                'created_date' => $order->created_date ?? $order->created_at,
+            ];
+
+            return response()->json([
+                'success' => true,
+                'data' => $payoutRequest,
+            ]);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Payout request not found',
+            ], 200);
+        } catch (\Exception $e) {
+            Log::error('Error fetching payout request', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch payout request',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Update the specified payout request.
+     * 
+     * PUT /api/payout-requests/{id}
+     * 
+     * When rejecting, if refund_to_wallet is true, the amount will be added back to driver's wallet
+     */
+    public function update(Request $request, $id)
+    {
+        $order = Order::findOrFail($id);
+
+        $validator = Validator::make($request->all(), [
+            'payment_status' => 'sometimes|string|in:pending,paid,approved,rejected',
+            'admin_note' => 'nullable|string|max:500',
+            'refund_to_wallet' => 'nullable|boolean', // If true, refund amount to driver wallet when rejecting
+        ]);
+        
+        // Map string status to integer for database
+        $statusMap = [
+            'pending' => 0,
+            'paid' => 1,
+            'approved' => 1,
+            'rejected' => 2,
+        ];
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $data = $validator->validated();
+            $paymentStatusStr = $data['payment_status'] ?? null;
+            $refundToWallet = $data['refund_to_wallet'] ?? false;
+            
+            // Map string status to integer
+            $paymentStatusInt = null;
+            if ($paymentStatusStr) {
+                $paymentStatusInt = $statusMap[$paymentStatusStr] ?? $order->payment_status;
+            } else {
+                $paymentStatusInt = $order->payment_status;
+            }
+            
+            // If rejecting and refund_to_wallet is true, add amount back to driver wallet
+            if ($paymentStatusStr === 'rejected' && $refundToWallet && $order->driver_id) {
+                $driver = Driver::find($order->driver_id);
+                if ($driver) {
+                    $amount = $order->final_rate ?? $order->offer_rate ?? 0;
+                    $currentWallet = $driver->wallet_amount ?? 0;
+                    $driver->wallet_amount = $currentWallet + $amount;
+                    $driver->save();
+                    
+                    Log::info('Refunded payout amount to driver wallet', [
+                        'driver_id' => $driver->id,
+                        'amount' => $amount,
+                        'new_wallet_balance' => $driver->wallet_amount,
+                    ]);
+                }
+            }
+            
+            // Update order payment status (as integer)
+            $order->payment_status = $paymentStatusInt;
+            // Note: admin_note field doesn't exist in orders table, storing in a JSON field if available
+            // For now, we'll skip it or store in a different way
+            $order->save();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Payout request updated successfully',
+                'data' => $order->fresh(),
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error updating payout request', [
+                'id' => $id,
+                'error' => $e->getMessage(),
+                'data' => $request->all(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to update payout request',
+                'error' => config('app.debug') ? $e->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+    
+    /**
+     * Map payment_status integer to string for API response
+     */
+    private function mapPaymentStatus($status)
+    {
+        // payment_status is tinyint(1): 0 = pending, 1 = paid/approved, 2 = rejected
+        if ($status === 0 || $status === '0' || $status === false) {
+            return 'pending';
+        } elseif ($status === 1 || $status === '1' || $status === true) {
+            return 'approved';
+        } elseif ($status === 2 || $status === '2') {
+            return 'rejected';
+        }
+        return 'pending'; // Default
+    }
+}
+
+

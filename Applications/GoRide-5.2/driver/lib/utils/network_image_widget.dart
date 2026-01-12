@@ -25,8 +25,26 @@ class NetworkImageWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Handle null, empty, or "null" string
+    final url = imageUrl.trim();
+    if (url.isEmpty || url == 'null' || url == 'Null') {
+      return errorWidget ??
+          Image.network(
+            Constant.userPlaceHolder,
+            fit: fit ?? BoxFit.cover,
+            height: height ?? Responsive.height(8, context),
+            width: width ?? Responsive.width(15, context),
+            errorBuilder: (context, error, stackTrace) => Container(
+              height: height ?? Responsive.height(8, context),
+              width: width ?? Responsive.width(15, context),
+              color: Colors.grey[300],
+              child: const Icon(Icons.person, color: Colors.grey),
+            ),
+          );
+    }
+
     return CachedNetworkImage(
-      imageUrl: imageUrl,
+      imageUrl: url,
       fit: fit ?? BoxFit.fitWidth,
       height: height ?? Responsive.height(8, context),
       width: width ?? Responsive.width(15, context),
@@ -39,6 +57,12 @@ class NetworkImageWidget extends StatelessWidget {
                 fit: fit ?? BoxFit.cover,
                 height: height ?? Responsive.height(8, context),
                 width: width ?? Responsive.width(15, context),
+                errorBuilder: (context, error, stackTrace) => Container(
+                  height: height ?? Responsive.height(8, context),
+                  width: width ?? Responsive.width(15, context),
+                  color: Colors.grey[300],
+                  child: const Icon(Icons.person, color: Colors.grey),
+                ),
               ),
     );
   }

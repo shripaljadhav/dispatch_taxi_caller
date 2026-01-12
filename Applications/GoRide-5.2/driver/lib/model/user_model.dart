@@ -19,19 +19,21 @@ class UserModel {
       {this.fullName, this.id, this.email, this.loginType, this.profilePic, this.fcmToken, this.countryCode, this.phoneNumber, this.reviewsCount, this.reviewsSum, this.isActive, this.walletAmount,this.createdAt});
 
   UserModel.fromJson(Map<String, dynamic> json) {
-    fullName = json['fullName'];
-    id = json['id'];
-    email = json['email'];
-    loginType = json['loginType'];
-    profilePic = json['profilePic'];
-    fcmToken = json['fcmToken'];
-    countryCode = json['countryCode'];
-    phoneNumber = json['phoneNumber'];
-    reviewsCount = json['reviewsCount'] ?? "0.0";
-    reviewsSum = json['reviewsSum'] ?? "0.0";
-    isActive = json['isActive'];
-    walletAmount = json['walletAmount'] ?? "0";
-    createdAt = json['createdAt'];
+    // Handle both camelCase and snake_case for fullName
+    fullName = json['fullName']?.toString()?.trim() ?? json['full_name']?.toString()?.trim();
+    // Convert id to string (can be int or string from API)
+    id = json['id']?.toString();
+    email = json['email']?.toString();
+    loginType = json['loginType']?.toString() ?? json['login_type']?.toString();
+    profilePic = json['profilePic']?.toString() ?? json['profile_pic']?.toString();
+    fcmToken = json['fcmToken']?.toString() ?? json['fcm_token']?.toString();
+    countryCode = json['countryCode']?.toString() ?? json['country_code']?.toString();
+    phoneNumber = json['phoneNumber']?.toString() ?? json['phone_number']?.toString();
+    reviewsCount = json['reviewsCount']?.toString() ?? json['reviews_count']?.toString() ?? "0.0";
+    reviewsSum = json['reviewsSum']?.toString() ?? json['reviews_sum']?.toString() ?? "0.0";
+    isActive = json['isActive'] is bool ? json['isActive'] : (json['isActive'] == 1 || json['isActive'] == '1' || json['is_active'] == 1 || json['is_active'] == '1');
+    walletAmount = json['walletAmount']?.toString() ?? json['wallet_amount']?.toString() ?? "0";
+    createdAt = json['createdAt'] ?? json['created_at'];
   }
 
   Map<String, dynamic> toJson() {

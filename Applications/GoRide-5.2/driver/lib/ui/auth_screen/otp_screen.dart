@@ -112,43 +112,41 @@ class OtpScreen extends StatelessWidget {
                                   final userModel = await ApiRepository().getCurrentDriver();
                                   ShowToastDialog.closeLoader();
                                   if (userModel != null) {
-                                        bool isPlanExpire = false;
-                                        if (userModel.subscriptionPlan?.id != null) {
-                                          if (userModel.subscriptionExpiryDate == null) {
-                                            if (userModel.subscriptionPlan?.expiryDay == '-1') {
-                                              isPlanExpire = false;
-                                            } else {
-                                              isPlanExpire = true;
-                                            }
-                                          } else {
-                                            DateTime expiryDate = userModel.subscriptionExpiryDate!;
-                                            isPlanExpire = expiryDate.isBefore(DateTime.now());
-                                          }
+                                    bool isPlanExpire = false;
+                                    if (userModel.subscriptionPlan?.id != null) {
+                                      if (userModel.subscriptionExpiryDate == null) {
+                                        if (userModel.subscriptionPlan?.expiryDay == '-1') {
+                                          isPlanExpire = false;
                                         } else {
                                           isPlanExpire = true;
                                         }
-                                        if (userModel.subscriptionPlanId == null || isPlanExpire == true) {
-                                          if (Constant.adminCommission?.isEnabled == false && Constant.isSubscriptionModelApplied == false) {
-                                            Get.offAll(const DashBoardScreen());
-                                          } else {
-                                            Get.offAll(const SubscriptionListScreen(), arguments: {"isShow": true});
-                                          }
-                                        } else {
-                                          Get.offAll(const DashBoardScreen());
-                                        }
+                                      } else {
+                                        DateTime expiryDate = userModel.subscriptionExpiryDate!;
+                                        isPlanExpire = expiryDate.isBefore(DateTime.now());
                                       }
                                     } else {
-                                      DriverUserModel userModel = DriverUserModel();
-                                      userModel.id = value.user!.uid;
-                                      userModel.countryCode = controller.countryCode.value;
-                                      userModel.phoneNumber = controller.phoneNumber.value;
-                                      userModel.loginType = Constant.phoneLoginType;
-
-                                      Get.off(const InformationScreen(), arguments: {
-                                        "userModel": userModel,
-                                      });
+                                      isPlanExpire = true;
                                     }
-                                  });
+                                    if (userModel.subscriptionPlanId == null || isPlanExpire == true) {
+                                      if (Constant.adminCommission?.isEnabled == false && Constant.isSubscriptionModelApplied == false) {
+                                        Get.offAll(const DashBoardScreen());
+                                      } else {
+                                        Get.offAll(const SubscriptionListScreen(), arguments: {"isShow": true});
+                                      }
+                                    } else {
+                                      Get.offAll(const DashBoardScreen());
+                                    }
+                                  } else {
+                                    DriverUserModel userModel = DriverUserModel();
+                                    userModel.id = value.user!.uid;
+                                    userModel.countryCode = controller.countryCode.value;
+                                    userModel.phoneNumber = controller.phoneNumber.value;
+                                    userModel.loginType = Constant.phoneLoginType;
+
+                                    Get.off(const InformationScreen(), arguments: {
+                                      "userModel": userModel,
+                                    });
+                                  }
                                 }
                               }).catchError((error) {
                                 ShowToastDialog.closeLoader();

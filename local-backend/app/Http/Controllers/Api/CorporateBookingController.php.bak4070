@@ -1,0 +1,692 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\CorporateBooking;
+use App\Models\CorporateAccount;
+use App\Models\CorporateEmployee;
+use App\Models\Order;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
+
+/**
+ * @OA\Tag(
+ *     name="Corporate Bookings",
+ *     description="API endpoints for corporate booking management and approval workflow"
+ * )
+ * 
+ * CorporateBookingController
+ * 
+ * REST API endpoints for corporate booking management and approval workflow
+ */
+class CorporateBookingController extends Controller
+{
+    /**
+     * Display a listing of corporate bookings.
+     * 
+     * GET /api/corporate/bookings
+     */
+    public function index(Request $request)
+    {
+        try {
+            // Load relationships safely with specific columns to avoid issues
+            $query = CorporateBooking::with([
+                'corporateAccount:id,company_name,tenant_id',
+                'order:id,order_id,status',
+                'customer:id,full_name,email,phone_number',
+                'employee:id,employee_name,department_id',
+                'department:id,name',
+                'bookedByUser:id,name,email',
+                'approvedByUser:id,name,email'
+            ]);
+
+            // Tenant isolation - automatically filter by authenticated user's tenant_id
+            // Include bookings from standalone corporate accounts (tenant_id IS NULL)
+            $user = auth()->user();
+            
+            // Add null check for user
+            if (!$user) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'User not authenticated',
+                ], 401);
+            }
+            if ($user && $user->role_id != 1 && $user->tenant_id) {
+                // Tenant Admin: See bookings from their tenant OR standalone corporate accounts
+                $query->where(function($q) use ($user) {
+                    $q->where('tenant_id', $user->tenant_id)
+                      ->orWhereNull('tenant_id'); // Include standalone corporate account bookings
+                });
+            } elseif ($request->has('tenant_id')) {
+                $query->where(function($q) use ($request) {
+                    $q->where('tenant_id', $request->get('tenant_id'))
+                      ->orWhereNull('tenant_id');
+                });
+            }
+
+            // Filter by corporate account
+            if ($request->has('corporate_account_id')) {
+                $query->where('corporate_account_id', $request->get('corporate_account_id'));
+            }
+
+            // Filter by approval status
+            if ($request->has('approval_status')) {
+                $query->where('approval_status', $request->get('approval_status'));
+            }
+
+            // Filter by status
+            if ($request->has('status')) {
+                $query->where('status', $request->get('status'));
+            }
+
+            // Filter by department
+            if ($request->has('department_id')) {
+                $query->where('department_id', $request->get('department_id'));
+            }
+
+            // Handle DataTables search
+            $searchValue = null;
+            if ($request->has('search')) {
+                $searchParam = $request->get('search');
+                if (is_array($searchParam) && isset($searchParam['value'])) {
+                    $searchValue = $searchParam['value'];
+                } elseif (is_string($searchParam)) {
+                    $searchValue = $searchParam;
+                }
+            }
+
+            if (!empty($searchValue)) {
+                $query->where(function($q) use ($searchValue) {
+                    $q->whereHas('customer', function($customerQuery) use ($searchValue) {
+                        $customerQuery->where('full_name', 'like', "%{$searchValue}%")
+                                     ->orWhere('email', 'like', "%{$searchValue}%")
+                                     ->orWhere('phone_number', 'like', "%{$searchValue}%");
+                    })
+                    ->orWhereHas('corporateAccount', function($accountQuery) use ($searchValue) {
+                        $accountQuery->where('company_name', 'like', "%{$searchValue}%");
+                    });
+                });
+            }
+
+            $query->orderBy('created_at', 'desc');
+
+            // Check if DataTables request
+            if ($request->has('draw')) {
+                $start = $request->get('start', 0);
+                $length = $request->get('length', 10);
+                
+                $totalQuery = CorporateBooking::query();
+                // Tenant isolation - automatically filter by authenticated user's tenant_id
+                // Include bookings from standalone corporate accounts (tenant_id IS NULL)
+                if ($user && $user->role_id != 1 && $user->tenant_id) {
+                    $totalQuery->where(function($q) use ($user) {
+                        $q->where('tenant_id', $user->tenant_id)
+                          ->orWhereNull('tenant_id');
+                    });
+                } elseif ($request->has('tenant_id')) {
+                    $totalQuery->where(function($q) use ($request) {
+                        $q->where('tenant_id', $request->get('tenant_id'))
+                          ->orWhereNull('tenant_id');
+                    });
+                }
+                if ($request->has('corporate_account_id')) {
+                    $totalQuery->where('corporate_account_id', $request->get('corporate_account_id'));
+                }
+                $recordsTotal = $totalQuery->count();
+                
+                $recordsFiltered = $query->count();
+                $bookings = $query->skip($start)->take($length)->get();
+                
+                // Transform bookings for DataTables
+                $data = $bookings->map(function($booking) {
+                    return [
+                        'id' => $booking->id,
+                        'order_id' => $booking->order_id,
+                        'corporate_account' => $booking->corporateAccount ? [
+                            'id' => $booking->corporateAccount->id,
+                            'company_name' => $booking->corporateAccount->company_name ?? '',
+                        ] : null,
+                        'customer' => $booking->customer ? [
+                            'id' => $booking->customer->id,
+                            'full_name' => $booking->customer->full_name ?? '',
+                            'email' => $booking->customer->email ?? '',
+                            'phone_number' => $booking->customer->phone_number ?? '',
+                        ] : null,
+                        'department_name' => $booking->department_name ?? ($booking->department ? $booking->department->name : ''),
+                        'total_amount' => $booking->total_amount ?? 0,
+                        'approval_status' => $booking->approval_status ?? 'pending',
+                        'status' => $booking->status ?? '',
+                        'created_at' => $booking->created_at ? $booking->created_at->format('Y-m-d H:i:s') : '',
+                    ];
+                });
+                
+                return response()->json([
+                    'draw' => intval($request->get('draw', 1)),
+                    'recordsTotal' => $recordsTotal,
+                    'recordsFiltered' => $recordsFiltered,
+                    'data' => $data,
+                ]);
+            }
+
+            // Regular pagination
+            $perPage = $request->get('per_page', 15);
+            $bookings = $query->paginate($perPage);
+
+            return response()->json([
+                'success' => true,
+                'data' => $bookings,
+            ], 200);
+
+        } catch (\Exception $e) {
+            Log::error('Error fetching corporate bookings', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch corporate bookings',
+                'error' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Create a corporate booking.
+     * 
+     * POST /api/corporate/bookings
+     */
+    public function store(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'corporate_account_id' => 'required|exists:corporate_accounts,id',
+            'order_id' => 'required|exists:orders,id',
+            'customer_id' => 'required|exists:customers,id',
+            'employee_id' => 'nullable|exists:corporate_employees,id',
+            'department_id' => 'nullable|exists:corporate_departments,id',
+            'department_name' => 'nullable|string|max:255',
+            'cost_center' => 'nullable|string|max:255',
+            'booked_by_type' => 'nullable|in:employee,receptionist',
+            'notes' => 'nullable|string',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $account = CorporateAccount::findOrFail($request->corporate_account_id);
+            $order = Order::findOrFail($request->order_id);
+
+            // Tenant isolation - automatically check authenticated user's tenant_id
+            // Allow access to standalone corporate accounts (tenant_id IS NULL)
+            $user = auth()->user();
+            if ($user && $user->role_id != 1 && $user->tenant_id) {
+                // Tenant Admin can access: their tenant's accounts OR standalone accounts (tenant_id IS NULL)
+                if ($account->tenant_id !== null && $account->tenant_id != $user->tenant_id) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Corporate account not found',
+                    ], 200);
+                }
+                // If tenant_id is NULL (standalone), allow access
+            } elseif ($request->has('tenant_id')) {
+                $requestTenantId = $request->get('tenant_id');
+                // Allow access if: account belongs to requested tenant OR account is standalone (NULL)
+                if ($account->tenant_id !== null && $account->tenant_id != $requestTenantId) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Corporate account not found for the specified tenant',
+                    ], 200);
+                }
+            }
+
+            // Check if order already has a corporate booking
+            $existingBooking = CorporateBooking::where('order_id', $request->order_id)->first();
+            if ($existingBooking) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Order already has a corporate booking',
+                ], 409);
+            }
+
+            // Get employee if provided
+            $employee = null;
+            if ($request->has('employee_id')) {
+                $employee = CorporateEmployee::where('corporate_account_id', $request->corporate_account_id)
+                    ->findOrFail($request->employee_id);
+            } else {
+                // Try to find employee by customer_id
+                $employee = CorporateEmployee::where('corporate_account_id', $request->corporate_account_id)
+                    ->where('customer_id', $request->customer_id)
+                    ->first();
+            }
+
+            // Get department
+            $department = null;
+            if ($request->has('department_id')) {
+                $department = \App\Models\CorporateDepartment::where('corporate_account_id', $request->corporate_account_id)
+                    ->findOrFail($request->department_id);
+            } elseif ($employee && $employee->department_id) {
+                $department = $employee->department;
+            }
+
+            // Determine if approval is required
+            $requiresApproval = false;
+            if ($employee && $employee->requires_approval) {
+                $requiresApproval = true;
+            } elseif ($department && $department->requires_approval) {
+                $requiresApproval = true;
+            }
+
+            DB::beginTransaction();
+
+            // Get current user (receptionist or employee)
+            $currentUser = Auth::user();
+            $bookedByType = $request->get('booked_by_type', $currentUser ? 'receptionist' : 'employee');
+
+            $bookingData = [
+                'tenant_id' => $account->tenant_id,
+                'corporate_account_id' => $request->corporate_account_id,
+                'order_id' => $request->order_id,
+                'customer_id' => $request->customer_id,
+                'employee_id' => $employee ? $employee->id : null,
+                'booked_by' => $currentUser ? $currentUser->id : null,
+                'booked_by_type' => $bookedByType,
+                'department_id' => $department ? $department->id : null,
+                'department_name' => $request->get('department_name', $department ? $department->name : null),
+                'cost_center' => $request->get('cost_center', $department ? $department->cost_center : null),
+                'requires_approval' => $requiresApproval,
+                'approval_status' => $requiresApproval ? 'pending' : 'not_required',
+                'fare_amount' => $order->total_amount ?? 0,
+                'discount_amount' => $order->discount_amount ?? 0,
+                'total_amount' => $order->total_amount ?? 0,
+                'status' => 'pending',
+                'notes' => $request->get('notes'),
+            ];
+
+            $booking = CorporateBooking::create($bookingData);
+
+            DB::commit();
+
+            return response()->json([
+                'success' => true,
+                'message' => $requiresApproval ? 'Corporate booking created. Approval required.' : 'Corporate booking created successfully',
+                'data' => $booking->load([
+                    'corporateAccount',
+                    'order',
+                    'customer',
+                    'employee',
+                    'department',
+                    'bookedByUser'
+                ]),
+            ], 201);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Error creating corporate booking', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to create corporate booking',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Approve a corporate booking.
+     * 
+     * POST /api/corporate/bookings/{id}/approve
+     */
+    public function approve(Request $request, $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'approval_notes' => 'nullable|string',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $booking = CorporateBooking::with(['corporateAccount', 'order', 'employee', 'department'])
+                ->findOrFail($id);
+
+            // Tenant isolation - automatically check authenticated user's tenant_id
+            // Allow access to bookings from standalone corporate accounts (tenant_id IS NULL)
+            $user = auth()->user();
+            if ($user && $user->role_id != 1 && $user->tenant_id) {
+                // Tenant Admin can access: their tenant's bookings OR standalone bookings (tenant_id IS NULL)
+                if ($booking->tenant_id !== null && $booking->tenant_id != $user->tenant_id) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Corporate booking not found',
+                    ], 200);
+                }
+                // If tenant_id is NULL (standalone), allow access
+            } elseif ($request->has('tenant_id')) {
+                $requestTenantId = $request->get('tenant_id');
+                // Allow access if: booking belongs to requested tenant OR booking is standalone (NULL)
+                if ($booking->tenant_id !== null && $booking->tenant_id != $requestTenantId) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Corporate booking not found for the specified tenant',
+                    ], 200);
+                }
+            }
+
+            if (!$booking->requires_approval) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This booking does not require approval',
+                ], 400);
+            }
+
+            if ($booking->approval_status !== 'pending') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Booking approval status is not pending',
+                ], 400);
+            }
+
+            // Get current user
+            $currentUser = Auth::user();
+            if (!$currentUser) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'User not authenticated',
+                ], 401);
+            }
+
+            DB::beginTransaction();
+
+            $booking->approve($currentUser->id, $request->get('approval_notes'));
+
+            DB::commit();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Booking approved successfully',
+                'data' => $booking->load([
+                    'corporateAccount',
+                    'order',
+                    'customer',
+                    'employee',
+                    'department',
+                    'approvedByUser'
+                ]),
+            ], 200);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Error approving corporate booking', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Booking not found',
+            ], 200);
+        }
+    }
+
+    /**
+     * Reject a corporate booking.
+     * 
+     * POST /api/corporate/bookings/{id}/reject
+     */
+    public function reject(Request $request, $id)
+    {
+        $validator = Validator::make($request->all(), [
+            'rejection_reason' => 'required|string',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $booking = CorporateBooking::with(['corporateAccount', 'order', 'employee', 'department'])
+                ->findOrFail($id);
+
+            // Tenant isolation - automatically check authenticated user's tenant_id
+            // Allow access to bookings from standalone corporate accounts (tenant_id IS NULL)
+            $user = auth()->user();
+            if ($user && $user->role_id != 1 && $user->tenant_id) {
+                // Tenant Admin can access: their tenant's bookings OR standalone bookings (tenant_id IS NULL)
+                if ($booking->tenant_id !== null && $booking->tenant_id != $user->tenant_id) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Corporate booking not found',
+                    ], 200);
+                }
+                // If tenant_id is NULL (standalone), allow access
+            } elseif ($request->has('tenant_id')) {
+                $requestTenantId = $request->get('tenant_id');
+                // Allow access if: booking belongs to requested tenant OR booking is standalone (NULL)
+                if ($booking->tenant_id !== null && $booking->tenant_id != $requestTenantId) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Corporate booking not found for the specified tenant',
+                    ], 200);
+                }
+            }
+
+            if (!$booking->requires_approval) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This booking does not require approval',
+                ], 400);
+            }
+
+            if ($booking->approval_status !== 'pending') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Booking approval status is not pending',
+                ], 400);
+            }
+
+            // Get current user
+            $currentUser = Auth::user();
+            if (!$currentUser) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'User not authenticated',
+                ], 401);
+            }
+
+            DB::beginTransaction();
+
+            $booking->reject($currentUser->id, $request->get('rejection_reason'));
+
+            DB::commit();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Booking rejected successfully',
+                'data' => $booking->load([
+                    'corporateAccount',
+                    'order',
+                    'customer',
+                    'employee',
+                    'department',
+                    'approvedByUser'
+                ]),
+            ], 200);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Error rejecting corporate booking', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to reject booking',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Get booking details.
+     * 
+     * GET /api/corporate/bookings/{id}
+     */
+    public function show(Request $request, $id)
+    {
+        try {
+            $booking = CorporateBooking::with([
+                'corporateAccount',
+                'order',
+                'customer',
+                'employee',
+                'department',
+                'bookedByUser',
+                'approvedByUser'
+            ])->findOrFail($id);
+
+            // Tenant isolation - automatically check authenticated user's tenant_id
+            // Allow access to bookings from standalone corporate accounts (tenant_id IS NULL)
+            $user = auth()->user();
+            if ($user && $user->role_id != 1 && $user->tenant_id) {
+                // Tenant Admin can access: their tenant's bookings OR standalone bookings (tenant_id IS NULL)
+                if ($booking->tenant_id !== null && $booking->tenant_id != $user->tenant_id) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Corporate booking not found',
+                    ], 200);
+                }
+                // If tenant_id is NULL (standalone), allow access
+            } elseif ($request->has('tenant_id')) {
+                $requestTenantId = $request->get('tenant_id');
+                // Allow access if: booking belongs to requested tenant OR booking is standalone (NULL)
+                if ($booking->tenant_id !== null && $booking->tenant_id != $requestTenantId) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Corporate booking not found for the specified tenant',
+                    ], 200);
+                }
+            }
+
+            return response()->json([
+                'success' => true,
+                'data' => $booking,
+            ], 200);
+
+        } catch (\Exception $e) {
+            Log::error('Error fetching corporate booking', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch booking',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Get bookings for a specific corporate account.
+     * 
+     * GET /api/corporate/accounts/{accountId}/bookings
+     */
+    public function getAccountBookings(Request $request, $accountId)
+    {
+        try {
+            $account = CorporateAccount::findOrFail($accountId);
+
+            // Tenant isolation - automatically check authenticated user's tenant_id
+            // Allow access to standalone corporate accounts (tenant_id IS NULL)
+            $user = auth()->user();
+            if ($user && $user->role_id != 1 && $user->tenant_id) {
+                // Tenant Admin can access: their tenant's accounts OR standalone accounts (tenant_id IS NULL)
+                if ($account->tenant_id !== null && $account->tenant_id != $user->tenant_id) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Corporate account not found',
+                    ], 200);
+                }
+                // If tenant_id is NULL (standalone), allow access
+            } elseif ($request->has('tenant_id')) {
+                $requestTenantId = $request->get('tenant_id');
+                // Allow access if: account belongs to requested tenant OR account is standalone (NULL)
+                if ($account->tenant_id !== null && $account->tenant_id != $requestTenantId) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Corporate account not found for the specified tenant',
+                    ], 200);
+                }
+            }
+
+            $query = CorporateBooking::with([
+                'order',
+                'customer',
+                'employee',
+                'department',
+                'bookedByUser',
+                'approvedByUser'
+            ])->where('corporate_account_id', $accountId);
+
+            // Filter by approval status
+            if ($request->has('approval_status')) {
+                $query->where('approval_status', $request->get('approval_status'));
+            }
+
+            // Filter by status
+            if ($request->has('status')) {
+                $query->where('status', $request->get('status'));
+            }
+
+            $query->orderBy('created_at', 'desc');
+
+            $perPage = $request->get('per_page', 15);
+            $bookings = $query->paginate($perPage);
+
+            return response()->json([
+                'success' => true,
+                'data' => $bookings,
+            ], 200);
+
+        } catch (\Exception $e) {
+            Log::error('Error fetching corporate account bookings', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch bookings',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+}

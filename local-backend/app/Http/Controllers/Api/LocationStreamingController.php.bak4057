@@ -1,0 +1,522 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Driver;
+use App\Models\Order;
+use App\Services\WebSocketService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
+
+/**
+ * Location Streaming Controller
+ * 
+ * Handles real-time driver location updates and streaming to customers
+ * Implements Gap 2.1: Missing Real-time Location APIs
+ * 
+ * @OA\Tag(
+ *     name="Location Streaming",
+ *     description="Real-time driver location tracking and streaming"
+ * )
+ */
+class LocationStreamingController extends Controller
+{
+    protected $webSocketService;
+
+    public function __construct(WebSocketService $webSocketService)
+    {
+        $this->webSocketService = $webSocketService;
+    }
+
+    /**
+     * @OA\Post(
+     *     path="/mobile/driver/location/stream",
+     *     summary="Stream driver location update",
+     *     description="Driver sends location updates every 5 seconds. Updates are streamed to customers via WebSocket. Also calculates and updates ETA.",
+     *     tags={"Location Streaming", "Mobile Driver"},
+     *     security={{"bearerAuth": {}}},
+     *     @OA\RequestBody(
+     *         required=true,
+     *         @OA\JsonContent(
+     *             required={"latitude", "longitude"},
+     *             @OA\Property(property="latitude", type="number", format="float", example=18.664432, description="Current latitude"),
+     *             @OA\Property(property="longitude", type="number", format="float", example=73.8880295, description="Current longitude"),
+     *             @OA\Property(property="order_id", type="integer", example=123, description="Current active order ID (optional)"),
+     *             @OA\Property(property="heading", type="number", format="float", example=45.5, description="Direction in degrees (0-360, optional)"),
+     *             @OA\Property(property="speed", type="number", format="float", example=35.5, description="Speed in km/h (optional)"),
+     *             @OA\Property(property="accuracy", type="number", format="float", example=10.5, description="GPS accuracy in meters (optional)")
+     *         )
+     *     ),
+     *     @OA\Response(
+     *         response=200,
+     *         description="Location updated successfully",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="message", type="string", example="Location updated"),
+     *             @OA\Property(property="data", type="object",
+     *                 @OA\Property(property="streamed", type="boolean", example=true, description="Whether location was streamed via WebSocket"),
+     *                 @OA\Property(property="eta_calculated", type="boolean", example=true, description="Whether ETA was calculated and sent"),
+     *                 @OA\Property(property="eta_minutes", type="integer", example=5, description="Estimated time to arrival in minutes"),
+     *                 @OA\Property(property="distance_km", type="number", format="float", example=2.3, description="Distance to destination in km"),
+     *                 @OA\Property(property="timestamp", type="string", format="date-time", example="2026-01-06T10:30:00Z")
+     *             )
+     *         )
+     *     ),
+     *     @OA\Response(response=401, description="Driver not authenticated"),
+     *     @OA\Response(response=422, description="Validation failed"),
+     *     @OA\Response(response=500, description="Server error")
+     * )
+     */
+    public function streamDriverLocation(Request $request)
+    {
+        try {
+            // Get authenticated driver
+            $driver = $this->getAuthenticatedDriver($request);
+            
+            if (!$driver) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Driver not authenticated',
+                ], 401);
+            }
+
+            // Validate location data
+            $validator = Validator::make($request->all(), [
+                'latitude' => 'required|numeric|between:-90,90',
+                'longitude' => 'required|numeric|between:-180,180',
+                'order_id' => 'nullable|integer|exists:orders,id',
+                'heading' => 'nullable|numeric|between:0,360',
+                'speed' => 'nullable|numeric|min:0',
+                'accuracy' => 'nullable|numeric|min:0',
+            ]);
+
+            if ($validator->fails()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validation failed',
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+
+            $latitude = $request->latitude;
+            $longitude = $request->longitude;
+            $orderId = $request->order_id;
+
+            // Update driver's current location in database
+            $driver->current_latitude = $latitude;
+            $driver->current_longitude = $longitude;
+            $driver->location_updated_at = now();
+            
+            if ($request->has('heading')) {
+                $driver->heading = $request->heading;
+            }
+            if ($request->has('speed')) {
+                $driver->speed = $request->speed;
+            }
+            
+            $driver->save();
+
+            // Stream location via WebSocket (if service is available)
+            $streamed = false;
+            try {
+                if ($this->webSocketService) {
+                    $streamResult = $this->webSocketService->streamDriverLocation(
+                        $driver->id,
+                        $latitude,
+                        $longitude,
+                        $orderId
+                    );
+                    $streamed = $streamResult['success'] ?? false;
+                }
+            } catch (\Exception $e) {
+                Log::warning('WebSocket streaming failed', ['error' => $e->getMessage()]);
+            }
+
+            $response = [
+                'success' => true,
+                'message' => 'Location updated',
+                'data' => [
+                    'streamed' => $streamed,
+                    'eta_calculated' => false,
+                    'timestamp' => now()->toIso8601String(),
+                ],
+            ];
+
+            // If driver has an active order, calculate and return ETA
+            if ($orderId) {
+                $order = Order::find($orderId);
+                if ($order && in_array($order->status, ['Driver Assigned', 'Driver Arrived', 'Ride Started'])) {
+                    $etaData = $this->calculateETA($order, $latitude, $longitude);
+                    if ($etaData) {
+                        $response['data']['eta_calculated'] = true;
+                        $response['data']['eta_minutes'] = $etaData['eta_minutes'];
+                        $response['data']['distance_km'] = $etaData['distance_km'];
+                    }
+                }
+            }
+
+            return response()->json($response, 200);
+
+        } catch (\Exception $e) {
+            Log::error('Error streaming driver location', [
+                'driver_id' => $driver->id ?? null,
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            // Return success even if WebSocket fails - location is still updated in DB
+            return response()->json([
+                'success' => true,
+                'message' => 'Location updated',
+                'data' => [
+                    'streamed' => false,
+                    'eta_calculated' => false,
+                    'timestamp' => now()->toIso8601String(),
+                ],
+            ], 200);
+        }
+    }
+
+    /**
+     * @OA\Get(
+     *     path="/mobile/customer/orders/{id}/driver-location",
+     *     summary="Get driver's current location for an order",
+     *     description="Customer fetches driver's real-time location. For active rides only. Use WebSocket subscription for continuous updates.",
+     *     tags={"Location Streaming", "Mobile Customer"},
+     *     security={{"bearerAuth": {}}},
+     *     @OA\Parameter(
+     *         name="id",
+     *         in="path",
+     *         required=true,
+     *         description="Order ID",
+     *         @OA\Schema(type="integer", example=123)
+     *     ),
+     *     @OA\Response(
+     *         response=200,
+     *         description="Driver location retrieved",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="message", type="string", example="Driver location retrieved"),
+     *             @OA\Property(property="data", type="object",
+     *                 @OA\Property(property="driver_id", type="integer", example=456),
+     *                 @OA\Property(property="latitude", type="number", format="float", example=18.664432),
+     *                 @OA\Property(property="longitude", type="number", format="float", example=73.8880295),
+     *                 @OA\Property(property="heading", type="number", format="float", example=45.5),
+     *                 @OA\Property(property="speed", type="number", format="float", example=35.5),
+     *                 @OA\Property(property="last_updated", type="string", format="date-time", example="2026-01-06T10:30:00Z"),
+     *                 @OA\Property(property="eta_minutes", type="integer", example=5),
+     *                 @OA\Property(property="distance_km", type="number", format="float", example=2.3),
+     *                 @OA\Property(property="websocket_channel", type="string", example="order.status.123", description="WebSocket channel to subscribe for real-time updates")
+     *             )
+     *         )
+     *     ),
+     *     @OA\Response(response=401, description="Customer not authenticated"),
+     *     @OA\Response(response=403, description="Not authorized to view this order"),
+     *     @OA\Response(response=404, description="Order not found or no driver assigned"),
+     *     @OA\Response(response=500, description="Server error")
+     * )
+     */
+    public function getDriverLocation(Request $request, $id)
+    {
+        try {
+            // Get authenticated customer
+            $customer = $this->getAuthenticatedCustomer($request);
+            
+            if (!$customer) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Customer not authenticated',
+                ], 401);
+            }
+
+            // Get order and verify ownership
+            $order = Order::find($id);
+            
+            if (!$order) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Order not found',
+                ], 404);
+            }
+
+            if ($order->customer_id != $customer->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Not authorized to view this order',
+                ], 403);
+            }
+
+            if (!$order->driver_id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No driver assigned to this order yet',
+                ], 404);
+            }
+
+            // Get driver's current location
+            $driver = Driver::find($order->driver_id);
+            
+            if (!$driver || !$driver->current_latitude || !$driver->current_longitude) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Driver location not available',
+                ], 404);
+            }
+
+            // Calculate ETA
+            $etaData = $this->calculateETA($order, $driver->current_latitude, $driver->current_longitude);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Driver location retrieved',
+                'data' => [
+                    'driver_id' => $driver->id,
+                    'latitude' => (float) $driver->current_latitude,
+                    'longitude' => (float) $driver->current_longitude,
+                    'heading' => $driver->heading ? (float) $driver->heading : null,
+                    'speed' => $driver->speed ? (float) $driver->speed : null,
+                    'last_updated' => $driver->location_updated_at?->toIso8601String(),
+                    'eta_minutes' => $etaData['eta_minutes'] ?? null,
+                    'distance_km' => $etaData['distance_km'] ?? null,
+                    'websocket_channel' => $this->webSocketService->getChannelName('order_status', $order->id),
+                ],
+            ], 200);
+
+        } catch (\Exception $e) {
+            Log::error('Error getting driver location', [
+                'order_id' => $id,
+                'customer_id' => $customer->id ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to get driver location',
+            ], 500);
+        }
+    }
+
+    /**
+     * @OA\Get(
+     *     path="/mobile/driver/eta-to-pickup/{orderId}",
+     *     summary="Get ETA to pickup location",
+     *     description="Driver checks estimated time to reach pickup location. Uses current location and traffic data.",
+     *     tags={"Location Streaming", "Mobile Driver"},
+     *     security={{"bearerAuth": {}}},
+     *     @OA\Parameter(
+     *         name="orderId",
+     *         in="path",
+     *         required=true,
+     *         description="Order ID",
+     *         @OA\Schema(type="integer", example=123)
+     *     ),
+     *     @OA\Response(
+     *         response=200,
+     *         description="ETA calculated",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="message", type="string", example="ETA calculated"),
+     *             @OA\Property(property="data", type="object",
+     *                 @OA\Property(property="eta_minutes", type="integer", example=5),
+     *                 @OA\Property(property="distance_km", type="number", format="float", example=2.3),
+     *                 @OA\Property(property="destination_type", type="string", example="pickup", enum={"pickup", "dropoff"}),
+     *                 @OA\Property(property="destination_name", type="string", example="123 Main St")
+     *             )
+     *         )
+     *     ),
+     *     @OA\Response(response=401, description="Driver not authenticated"),
+     *     @OA\Response(response=404, description="Order not found"),
+     *     @OA\Response(response=500, description="Server error")
+     * )
+     */
+    public function getETAToPickup(Request $request, $orderId)
+    {
+        try {
+            $driver = $this->getAuthenticatedDriver($request);
+            
+            if (!$driver) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Driver not authenticated',
+                ], 401);
+            }
+
+            $order = Order::find($orderId);
+            
+            if (!$order) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Order not found',
+                ], 404);
+            }
+
+            if (!$driver->current_latitude || !$driver->current_longitude) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Driver location not available',
+                ], 400);
+            }
+
+            $etaData = $this->calculateETA($order, $driver->current_latitude, $driver->current_longitude);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'ETA calculated',
+                'data' => $etaData,
+            ], 200);
+
+        } catch (\Exception $e) {
+            Log::error('Error calculating ETA', [
+                'order_id' => $orderId,
+                'driver_id' => $driver->id ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to calculate ETA',
+            ], 500);
+        }
+    }
+
+    /**
+     * Calculate ETA from driver's current location to destination
+     * 
+     * @param Order $order
+     * @param float $driverLat
+     * @param float $driverLng
+     * @return array|null
+     */
+    protected function calculateETA(Order $order, float $driverLat, float $driverLng): ?array
+    {
+        try {
+            // Determine destination based on order status
+            $destinationType = 'pickup';
+            $destinationLat = $order->source_latitude;
+            $destinationLng = $order->source_longitude;
+            $destinationName = $order->source_location_name;
+
+            if ($order->status === 'Ride Started') {
+                $destinationType = 'dropoff';
+                $destinationLat = $order->destination_latitude;
+                $destinationLng = $order->destination_longitude;
+                $destinationName = $order->destination_location_name;
+            }
+
+            if (!$destinationLat || !$destinationLng) {
+                return null;
+            }
+
+            // Calculate distance using Haversine formula
+            $distance = $this->calculateDistance($driverLat, $driverLng, $destinationLat, $destinationLng);
+
+            // Estimate ETA (assuming 40 km/h average speed in city, 60 km/h on highway)
+            // TODO: Integrate with Google Maps Directions API for traffic-aware ETA
+            $averageSpeed = 40; // km/h
+            $etaMinutes = ceil(($distance / $averageSpeed) * 60);
+
+            return [
+                'eta_minutes' => $etaMinutes,
+                'distance_km' => round($distance, 2),
+                'destination_type' => $destinationType,
+                'destination_name' => $destinationName,
+            ];
+
+        } catch (\Exception $e) {
+            Log::error('Error in calculateETA', [
+                'order_id' => $order->id,
+                'error' => $e->getMessage(),
+            ]);
+            return null;
+        }
+    }
+
+    /**
+     * Calculate distance between two coordinates (Haversine formula)
+     * 
+     * @param float $lat1
+     * @param float $lon1
+     * @param float $lat2
+     * @param float $lon2
+     * @return float Distance in kilometers
+     */
+    protected function calculateDistance(float $lat1, float $lon1, float $lat2, float $lon2): float
+    {
+        $earthRadius = 6371; // Earth's radius in kilometers
+
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLon = deg2rad($lon2 - $lon1);
+
+        $a = sin($dLat / 2) * sin($dLat / 2) +
+             cos(deg2rad($lat1)) * cos(deg2rad($lat2)) *
+             sin($dLon / 2) * sin($dLon / 2);
+
+        $c = 2 * atan2(sqrt($a), sqrt(1 - $a));
+        $distance = $earthRadius * $c;
+
+        return $distance;
+    }
+
+    /**
+     * Get authenticated driver from request
+     */
+    protected function getAuthenticatedDriver(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) {
+            // Try to get from API user context (JWT)
+            $apiUser = $request->get('api_user');
+            if ($apiUser && isset($apiUser['data'])) {
+                $userData = is_array($apiUser['data']) ? $apiUser['data'] : (array) $apiUser['data'];
+                $userId = $userData['user_id'] ?? null;
+                $userType = $userData['user_type'] ?? null;
+                if ($userType === 'driver' && $userId) {
+                    return Driver::find($userId);
+                }
+            }
+            return null;
+        }
+
+        // Check if user is a driver
+        if ($user instanceof Driver) {
+            return $user;
+        }
+
+        // Try to find driver by user ID
+        return Driver::find($user->id);
+    }
+
+    /**
+     * Get authenticated customer from request
+     */
+    protected function getAuthenticatedCustomer(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) {
+            // Try to get from API user context (JWT)
+            $apiUser = $request->get('api_user');
+            if ($apiUser && isset($apiUser['data'])) {
+                $userData = is_array($apiUser['data']) ? $apiUser['data'] : (array) $apiUser['data'];
+                $userId = $userData['user_id'] ?? null;
+                $userType = $userData['user_type'] ?? null;
+                if ($userType === 'customer' && $userId) {
+                    return \App\Models\Customer::find($userId);
+                }
+            }
+            return null;
+        }
+
+        // Check if user is a customer
+        if ($user instanceof \App\Models\Customer) {
+            return $user;
+        }
+
+        // Try to find customer by user ID
+        return \App\Models\Customer::find($user->id);
+    }
+}
+
+
+

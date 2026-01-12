@@ -19,6 +19,7 @@ import 'package:driver/utils/DarkThemeProvider.dart';
 import 'package:driver/services/api_repository.dart';
 import 'package:driver/services/api_service.dart';
 import 'package:driver/utils/order_stream_adapter.dart';
+import 'package:driver/utils/profile_image_helper.dart';
 import 'package:driver/widget/location_view.dart';
 import 'package:driver/widget/user_view.dart';
 import 'package:flutter/material.dart';
@@ -27,7 +28,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 class OrderScreen extends StatelessWidget {
-  const OrderScreen({Key? key}) : super(key: key);
+  OrderScreen({Key? key}) : super(key: key);
   
   final ApiRepository _api = ApiRepository();
 
@@ -39,25 +40,7 @@ class OrderScreen extends StatelessWidget {
         init: OrderController(),
         builder: (controller) {
           return Scaffold(
-            appBar: AppBar(
-              backgroundColor: AppColors.primary,
-              elevation: 0,
-              title: Text(
-                'My Rides'.tr,
-                style: GoogleFonts.poppins(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 20,
-                ),
-              ),
-              actions: [
-                IconButton(
-                  icon: const Icon(Icons.search, color: Colors.white),
-                  onPressed: () => Get.to(const DriverOrderSearchScreen()),
-                  tooltip: 'Search orders'.tr,
-                ),
-              ],
-            ),
+            // No AppBar - this screen is used inside TabBarView, parent HomeScreen has the header
             body: controller.isLoading.value
                 ? Constant.loader(context)
                 : FutureBuilder<String?>(
@@ -205,13 +188,13 @@ class OrderScreen extends StatelessWidget {
                                                           UserModel? customer = await _api.getCustomer(orderModel.userId.toString());
                                                           DriverUserModel? driver = await _api.getCurrentDriver();
 
-                                                          Get.to(ChatScreens(
+                                                          Get.to(() => ChatScreens(
                                                             driverId: driver!.id,
                                                             customerId: customer!.id,
                                                             customerName: customer.fullName,
-                                                            customerProfileImage: customer.profilePic,
+                                                            customerProfileImage: ProfileImageHelper.normalize(customer.profilePic),
                                                             driverName: driver.fullName,
-                                                            driverProfileImage: driver.profilePic,
+                                                            driverProfileImage: ProfileImageHelper.normalize(driver.profilePic),
                                                             orderId: orderModel.id,
                                                             token: customer.fcmToken,
                                                           ));
@@ -257,13 +240,24 @@ class OrderScreen extends StatelessWidget {
                                             const SizedBox(
                                               height: 10,
                                             ),
-                                            Visibility(
-                                                visible: controller.paymentModel.value.cash!.name == orderModel.paymentType.toString() && orderModel.paymentStatus == false,
-                                                child: ButtonThem.buildButton(
-                                                  context,
-                                                  title: "Confirm cash payment".tr,
-                                                  btnHeight: 44,
-                                                  onPress: () async {
+                                            Builder(
+                                              builder: (context) {
+                                                final cashName = controller.paymentModel.value.cash?.name?.toLowerCase() ?? '';
+                                                final orderPaymentType = orderModel.paymentType?.toString().toLowerCase() ?? '';
+                                                final paymentStatus = orderModel.paymentStatus;
+                                                final shouldShow = controller.paymentModel.value.cash != null && 
+                                                                   cashName == orderPaymentType && 
+                                                                   paymentStatus == false;
+                                                
+                                                debugPrint('💰 [OrderScreen] Payment button visibility check: order_id=${orderModel.id}, cash_name=${controller.paymentModel.value.cash?.name}, order_payment_type=${orderModel.paymentType}, payment_status=$paymentStatus, cash_name_lower=$cashName, order_payment_type_lower=$orderPaymentType, should_show=$shouldShow');
+                                                
+                                                return Visibility(
+                                                  visible: shouldShow,
+                                                  child: ButtonThem.buildButton(
+                                                    context,
+                                                    title: "Confirm cash payment".tr,
+                                                    btnHeight: 44,
+                                                    onPress: () async {
                                                     ShowToastDialog.showLoader("Please wait..".tr);
                                                     orderModel.paymentStatus = true;
                                                     orderModel.status = Constant.rideComplete;
@@ -282,13 +276,16 @@ class OrderScreen extends StatelessWidget {
                                                       }
                                                     }
 
+                                                    // Generate unique transaction ID to avoid duplicates
+                                                    final uniqueTransactionId = 'WTX_${orderModel.id}_${DateTime.now().millisecondsSinceEpoch}_${Constant.getUuid().substring(0, 8)}';
+                                                    
                                                     WalletTransactionModel adminCommissionWallet = WalletTransactionModel(
                                                         id: Constant.getUuid(),
                                                         amount:
                                                             "-${Constant.calculateAdminCommission(amount: (double.parse(orderModel.finalRate.toString()) - double.parse(couponAmount.toString())).toString(), adminCommission: orderModel.adminCommission)}",
                                                         createdDate: DateTime.now(),
                                                         paymentType: "wallet".tr,
-                                                        transactionId: orderModel.id,
+                                                        transactionId: uniqueTransactionId, // Use unique ID instead of order ID
                                                         orderType: "city",
                                                         userType: "driver",
                                                         userId: orderModel.driverId.toString(),
@@ -297,7 +294,7 @@ class OrderScreen extends StatelessWidget {
                                                     await _api.createWalletTransaction(adminCommissionWallet.toJson()).then((value) async {
                                                       if (value == true) {
                                                         await _api.updateDriverWallet(
-                                                            -(double.parse(Constant.calculateAdminCommission(amount: (double.parse(orderModel.finalRate.toString()) - double.parse(couponAmount.toString())).toString(), adminCommission: orderModel.adminCommission))));
+                                                            -(double.parse(Constant.calculateAdminCommission(amount: (double.parse(orderModel.finalRate.toString()) - double.parse(couponAmount.toString())).toString(), adminCommission: orderModel.adminCommission).toString())));
                                                       }
                                                     });
 
@@ -311,19 +308,45 @@ class OrderScreen extends StatelessWidget {
                                                       }
                                                     });
 
-                                                    final isFirstOrder = await _api.getFirstOrder(orderModel.id!);
-                                                    if (isFirstOrder) {
-                                                      await _api.updateReferralAmount(orderModel.id!);
+                                                    // Check if this is first order (optional - don't block payment if it fails)
+                                                    try {
+                                                      final isFirstOrder = await _api.getFirstOrder(orderModel.id!);
+                                                      if (isFirstOrder) {
+                                                        await _api.updateReferralAmount(orderModel.id!);
+                                                      }
+                                                    } catch (e) {
+                                                      log('⚠️ [OrderScreen] Error checking first order (non-blocking): $e');
+                                                      // Continue with payment confirmation even if first order check fails
                                                     }
 
-                                                    await _api.updateOrder(orderModel.id!, orderModel.toJson()).then((value) {
+                                                    await _api.updateOrder(orderModel.id!, orderModel.toJson()).then((value) async {
                                                       if (value == true) {
                                                         ShowToastDialog.closeLoader();
                                                         ShowToastDialog.showToast("Payment Confirm successfully".tr);
+                                                        
+                                                        // Update the local order model to reflect the change immediately
+                                                        // This ensures the UI updates even before the StreamBuilder refreshes
+                                                        orderModel.paymentStatus = true;
+                                                        orderModel.status = Constant.rideComplete;
+                                                        
+                                                        debugPrint('✅ [OrderScreen] Payment confirmed successfully. Order paymentStatus set to true.');
+                                                        
+                                                        // The StreamBuilder will automatically refresh when WebSocket update arrives
+                                                        // or on next poll. The button will disappear because paymentStatus is now true.
+                                                      } else {
+                                                        ShowToastDialog.closeLoader();
+                                                        ShowToastDialog.showToast("Failed to confirm payment. Please try again.".tr);
                                                       }
+                                                    }).catchError((error) {
+                                                      ShowToastDialog.closeLoader();
+                                                      ShowToastDialog.showToast("Failed to confirm payment: ${error.toString()}".tr);
+                                                      debugPrint('❌ [OrderScreen] Error updating order: $error');
                                                     });
                                                   },
-                                                ))
+                                                ),
+                                                );
+                                              },
+                                            )
                                           ],
                                         ),
                                       ),

@@ -171,18 +171,24 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                             child: Text("New Rides Not found".tr),
                           );
                         } else {
-                          // Check for new orders and trigger ringtone only for NEW orders
+                          // Check for new orders and trigger ringtone only for TRULY NEW orders
                           final currentOrders = snapshot.data!;
                           final currentOrderIds = currentOrders.map((o) => o.id.toString()).toSet();
                           
                           // Find new order IDs that we haven't seen before
                           final newOrderIds = currentOrderIds.difference(_seenOrderIds);
                           
-                          if (newOrderIds.isNotEmpty && controller.driverModel.value.isOnline == true && !RingtoneService.isRinging()) {
-                            // Only ring for truly new orders and only if not already ringing
-                            log("🔔 New order(s) detected: ${newOrderIds.join(', ')} - starting ringtone");
-                            RingtoneService.startRinging();
-                            // Mark these orders as seen
+                          // IMPORTANT: Only ring ONCE for the FIRST new order, not for all orders
+                          // This prevents continuous ringing when multiple orders load at once
+                          if (newOrderIds.isNotEmpty && controller.driverModel.value.isOnline == true) {
+                            // Only ring if not already ringing (prevents multiple rings)
+                            if (!RingtoneService.isRinging()) {
+                              // Ring only for the FIRST new order
+                              final firstNewOrderId = newOrderIds.first;
+                              log("🔔 New order detected: $firstNewOrderId - starting ringtone (only once)");
+                              RingtoneService.startRinging();
+                            }
+                            // Mark ALL new orders as seen immediately to prevent re-ringing
                             _seenOrderIds.addAll(newOrderIds);
                           } else if (currentOrders.isEmpty) {
                             // Stop ringing if no orders available
@@ -456,6 +462,8 @@ class _RedesignedRequestCardState extends State<_RedesignedRequestCard> {
     super.dispose();
   }
 
+  final ApiRepository _api = ApiRepository();
+  
   void _loadCustomerData() async {
     final customer = await _api.getCustomer(widget.orderModel.userId.toString());
     if (mounted) {

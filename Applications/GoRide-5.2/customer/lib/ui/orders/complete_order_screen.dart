@@ -194,7 +194,9 @@ class CompleteOrderScreen extends StatelessWidget {
                                                                         width: 10,
                                                                       ),
                                                                       Text(
-                                                                        Constant.localizationName(driverModel.vehicleInformation!.vehicleType),
+                                                                        driverModel.vehicleInformation?.vehicleType != null
+                                                                            ? Constant.localizationName(driverModel.vehicleInformation!.vehicleType)
+                                                                            : '',
                                                                         style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
                                                                       )
                                                                     ],
@@ -210,7 +212,7 @@ class CompleteOrderScreen extends StatelessWidget {
                                                                         width: 10,
                                                                       ),
                                                                       Text(
-                                                                        driverModel.vehicleInformation!.vehicleColor.toString(),
+                                                                        driverModel.vehicleInformation?.vehicleColor?.toString() ?? '',
                                                                         style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
                                                                       )
                                                                     ],
@@ -226,7 +228,7 @@ class CompleteOrderScreen extends StatelessWidget {
                                                                         width: 10,
                                                                       ),
                                                                       Text(
-                                                                        driverModel.vehicleInformation!.vehicleNumber.toString(),
+                                                                        driverModel.vehicleInformation?.vehicleNumber?.toString() ?? '',
                                                                         style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
                                                                       )
                                                                     ],
@@ -234,9 +236,9 @@ class CompleteOrderScreen extends StatelessWidget {
                                                                 ],
                                                               ),
                                                               SizedBox(
-                                                                height: controller.orderModel.value.service!.isAcNonAc == false ? 0 : 10,
+                                                                height: controller.orderModel.value.service?.isAcNonAc == false ? 0 : 10,
                                                               ),
-                                                              controller.orderModel.value.service!.isAcNonAc == false
+                                                              controller.orderModel.value.service?.isAcNonAc == false
                                                                   ? SizedBox()
                                                                   : Row(
                                                                       children: [
@@ -309,7 +311,7 @@ class CompleteOrderScreen extends StatelessWidget {
                                                               width: 5,
                                                             ),
                                                             Text(
-                                                                "${(double.parse(controller.orderModel.value.distance.toString())).toStringAsFixed(Constant.currencyModel!.decimalDigits!)} ${controller.orderModel.value.distanceType}",
+                                                                "${(double.parse(controller.orderModel.value.distance.toString())).toStringAsFixed(Constant.currencyModel?.decimalDigits ?? 2)} ${controller.orderModel.value.distanceType}",
                                                                 style: GoogleFonts.poppins(fontWeight: FontWeight.w500)),
                                                           ],
                                                         ),

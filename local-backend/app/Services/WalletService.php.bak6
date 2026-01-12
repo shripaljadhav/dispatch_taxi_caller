@@ -1,0 +1,369 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Wallet;
+use App\Models\WalletTransaction;
+use App\Models\WalletTopup;
+use App\Models\WalletWithdrawal;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+
+/**
+ * Wallet Service
+ * 
+ * Digital wallet for customers and drivers:
+ * - Store money for future rides
+ * - Receive earnings (drivers)
+ * - Fast checkout experience
+ * - Referral rewards
+ * - Refunds
+ */
+class WalletService
+{
+    /**
+     * Get or create wallet for user
+     */
+    public function getOrCreateWallet(int $userId, string $userType): Wallet
+    {
+        if (!Schema::hasTable('wallets')) {
+            // Return a mock wallet object if table doesn't exist
+            $wallet = new Wallet();
+            $wallet->id = 0;
+            $wallet->user_id = $userId;
+            $wallet->user_type = $userType;
+            $wallet->balance = 0;
+            $wallet->pending_balance = 0;
+            $wallet->currency = 'INR';
+            $wallet->is_active = true;
+            return $wallet;
+        }
+        return Wallet::firstOrCreate(
+            ['user_id' => $userId, 'user_type' => $userType],
+            ['balance' => 0, 'pending_balance' => 0]
+        );
+    }
+
+    /**
+     * Get wallet balance
+     */
+    public function getBalance(int $userId, string $userType): array
+    {
+        try {
+            if (!Schema::hasTable('wallets')) {
+                return [
+                    'success' => true,
+                    'data' => [
+                        'balance' => 0,
+                        'pending_balance' => 0,
+                        'currency' => 'INR',
+                        'is_active' => true,
+                        'recent_transactions' => [],
+                    ],
+                    'message' => 'Wallet table not found. Using defaults.',
+                ];
+            }
+            $wallet = $this->getOrCreateWallet($userId, $userType);
+
+            $recentTransactions = WalletTransaction::where('wallet_id', $wallet->id)
+                ->orderBy('created_at', 'desc')
+                ->take(10)
+                ->get()
+                ->map(fn($t) => [
+                    'id' => $t->id,
+                    'type' => $t->type,
+                    'amount' => $t->amount,
+                    'source' => $t->source,
+                    'description' => $t->description,
+                    'date' => $t->created_at->format('Y-m-d H:i:s'),
+                ]);
+
+            return [
+                'success' => true,
+                'data' => [
+                    'balance' => $wallet->balance,
+                    'pending_balance' => $wallet->pending_balance,
+                    'currency' => $wallet->currency,
+                    'is_active' => $wallet->is_active,
+                    'recent_transactions' => $recentTransactions,
+                ],
+            ];
+        } catch (\Exception $e) {
+            Log::error('Get balance failed', ['user_id' => $userId, 'error' => $e->getMessage()]);
+            return [
+                'success' => true,
+                'data' => [
+                    'balance' => 0,
+                    'pending_balance' => 0,
+                    'currency' => 'INR',
+                    'is_active' => true,
+                    'recent_transactions' => [],
+                ],
+                'message' => 'Wallet temporarily unavailable',
+            ];
+        }
+    }
+
+    /**
+     * Credit wallet
+     */
+    public function credit(int $userId, string $userType, float $amount, string $source, ?string $description = null, ?int $orderId = null, ?array $metadata = null): array
+    {
+        DB::beginTransaction();
+        try {
+            $wallet = $this->getOrCreateWallet($userId, $userType);
+            $balanceBefore = $wallet->balance;
+            $wallet->balance += $amount;
+            $wallet->save();
+
+            $transaction = WalletTransaction::create([
+                'wallet_id' => $wallet->id,
+                'transaction_id' => 'TXN' . strtoupper(Str::random(12)),
+                'type' => 'credit',
+                'amount' => $amount,
+                'balance_before' => $balanceBefore,
+                'balance_after' => $wallet->balance,
+                'source' => $source,
+                'order_id' => $orderId,
+                'description' => $description,
+                'metadata' => $metadata ? json_encode($metadata) : null,
+                'status' => 'completed',
+            ]);
+
+            DB::commit();
+            return ['success' => true, 'data' => ['transaction_id' => $transaction->transaction_id, 'new_balance' => $wallet->balance]];
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Credit wallet failed', ['error' => $e->getMessage()]);
+            return ['success' => false, 'error' => 'Failed to credit wallet'];
+        }
+    }
+
+    /**
+     * Debit wallet
+     */
+    public function debit(int $userId, string $userType, float $amount, string $source, ?string $description = null, ?int $orderId = null): array
+    {
+        DB::beginTransaction();
+        try {
+            $wallet = $this->getOrCreateWallet($userId, $userType);
+            
+            if ($wallet->balance < $amount) {
+                DB::rollBack();
+                return ['success' => false, 'error' => 'Insufficient balance'];
+            }
+
+            $balanceBefore = $wallet->balance;
+            $wallet->balance -= $amount;
+            $wallet->save();
+
+            $transaction = WalletTransaction::create([
+                'wallet_id' => $wallet->id,
+                'transaction_id' => 'TXN' . strtoupper(Str::random(12)),
+                'type' => 'debit',
+                'amount' => $amount,
+                'balance_before' => $balanceBefore,
+                'balance_after' => $wallet->balance,
+                'source' => $source,
+                'order_id' => $orderId,
+                'description' => $description,
+                'status' => 'completed',
+            ]);
+
+            DB::commit();
+            return ['success' => true, 'data' => ['transaction_id' => $transaction->transaction_id, 'new_balance' => $wallet->balance]];
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Debit wallet failed', ['error' => $e->getMessage()]);
+            return ['success' => false, 'error' => 'Failed to debit wallet'];
+        }
+    }
+
+    /**
+     * Request wallet topup
+     */
+    public function requestTopup(int $userId, string $userType, float $amount, string $paymentMethod): array
+    {
+        try {
+            if (!Schema::hasTable('wallet_topups')) {
+                return [
+                    'success' => false,
+                    'error' => 'Wallet topup feature not available',
+                ];
+            }
+
+            $wallet = $this->getOrCreateWallet($userId, $userType);
+
+            $topup = WalletTopup::create([
+                'wallet_id' => $wallet->id,
+                'topup_id' => 'TOP' . strtoupper(Str::random(12)),
+                'amount' => $amount,
+                'payment_method' => $paymentMethod,
+                'status' => 'pending',
+            ]);
+
+            return [
+                'success' => true,
+                'data' => [
+                    'topup_id' => $topup->topup_id,
+                    'amount' => $topup->amount,
+                    'payment_method' => $topup->payment_method,
+                    'status' => $topup->status,
+                ],
+            ];
+        } catch (\Exception $e) {
+            Log::error('Request topup failed', ['error' => $e->getMessage()]);
+            return ['success' => false, 'error' => 'Failed to request topup'];
+        }
+    }
+
+    /**
+     * Request withdrawal
+     */
+    public function requestWithdrawal(int $userId, string $userType, float $amount, string $method, array $accountDetails): array
+    {
+        DB::beginTransaction();
+        try {
+            if (!Schema::hasTable('wallet_withdrawals')) {
+                DB::rollBack();
+                return [
+                    'success' => false,
+                    'error' => 'Wallet withdrawal feature not available',
+                ];
+            }
+
+            $wallet = $this->getOrCreateWallet($userId, $userType);
+
+            if ($wallet->balance < $amount) {
+                DB::rollBack();
+                return ['success' => false, 'error' => 'Insufficient balance'];
+            }
+
+            // Move to pending
+            $wallet->balance -= $amount;
+            $wallet->pending_balance += $amount;
+            $wallet->save();
+
+            $withdrawal = WalletWithdrawal::create([
+                'wallet_id' => $wallet->id,
+                'withdrawal_id' => 'WTD' . strtoupper(Str::random(12)),
+                'amount' => $amount,
+                'method' => $method,
+                'account_details' => json_encode($accountDetails),
+                'status' => 'pending',
+            ]);
+
+            DB::commit();
+            return [
+                'success' => true,
+                'message' => 'Withdrawal request submitted. It will be processed within 3-5 business days.',
+                'data' => [
+                    'withdrawal_id' => $withdrawal->withdrawal_id,
+                    'amount' => $withdrawal->amount,
+                    'status' => $withdrawal->status,
+                ],
+            ];
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Request withdrawal failed', ['error' => $e->getMessage()]);
+            return ['success' => false, 'error' => 'Failed to request withdrawal'];
+        }
+    }
+
+    /**
+     * Get transaction history
+     */
+    public function getTransactionHistory(int $userId, string $userType, int $page = 1, int $perPage = 20): array
+    {
+        try {
+            if (!Schema::hasTable('wallets') || !Schema::hasTable('wallet_transactions')) {
+                return [
+                    'success' => true,
+                    'data' => [
+                        'transactions' => [],
+                        'pagination' => [
+                            'current_page' => 1,
+                            'per_page' => $perPage,
+                            'total' => 0,
+                            'last_page' => 1,
+                        ],
+                    ],
+                    'message' => 'Wallet tables not found. Using defaults.',
+                ];
+            }
+            $wallet = $this->getOrCreateWallet($userId, $userType);
+
+            $total = WalletTransaction::where('wallet_id', $wallet->id)->count();
+            $transactions = WalletTransaction::where('wallet_id', $wallet->id)
+                ->orderBy('created_at', 'desc')
+                ->skip(($page - 1) * $perPage)
+                ->take($perPage)
+                ->get()
+                ->map(fn($t) => [
+                    'id' => $t->id,
+                    'transaction_id' => $t->transaction_id,
+                    'type' => $t->type,
+                    'amount' => $t->amount,
+                    'balance_after' => $t->balance_after,
+                    'source' => $t->source,
+                    'description' => $t->description,
+                    'status' => $t->status,
+                    'date' => $t->created_at->format('Y-m-d H:i:s'),
+                ]);
+
+            return [
+                'success' => true,
+                'data' => [
+                    'transactions' => $transactions,
+                    'pagination' => [
+                        'current_page' => $page,
+                        'per_page' => $perPage,
+                        'total' => $total,
+                        'last_page' => ceil($total / $perPage),
+                    ],
+                ],
+            ];
+        } catch (\Exception $e) {
+            Log::error('Get transaction history failed', ['error' => $e->getMessage()]);
+            return ['success' => true, 'data' => [], 'message' => 'Transaction history temporarily unavailable'];
+        }
+    }
+
+    /**
+     * Update wallet balance (add or subtract)
+     */
+    public function updateBalance(int $userId, string $userType, float $amount): array
+    {
+        DB::beginTransaction();
+        try {
+            $wallet = $this->getOrCreateWallet($userId, $userType);
+            $balanceBefore = $wallet->balance;
+            $wallet->balance += $amount;
+            $wallet->save();
+
+            $transaction = WalletTransaction::create([
+                'wallet_id' => $wallet->id,
+                'transaction_id' => 'TXN' . strtoupper(Str::random(12)),
+                'type' => $amount >= 0 ? 'credit' : 'debit',
+                'amount' => abs($amount),
+                'balance_before' => $balanceBefore,
+                'balance_after' => $wallet->balance,
+                'source' => 'manual_adjustment',
+                'description' => $amount >= 0 ? 'Wallet balance updated' : 'Wallet balance deducted',
+                'status' => 'completed',
+            ]);
+
+            DB::commit();
+            return ['success' => true, 'data' => ['transaction_id' => $transaction->transaction_id, 'new_balance' => $wallet->balance]];
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Update balance failed', ['user_id' => $userId, 'error' => $e->getMessage()]);
+            return ['success' => false, 'error' => 'Failed to update wallet balance'];
+        }
+    }
+}
+
+
+

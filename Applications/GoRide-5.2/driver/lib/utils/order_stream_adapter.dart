@@ -1,8 +1,8 @@
 import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:driver/model/order_model.dart';
 import 'package:driver/services/order_polling_service.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
 
 /// Adapter that provides a Stream interface for orders
 /// Can use either API polling or Firebase streams
@@ -11,15 +11,19 @@ class OrderStreamAdapter {
   /// Note: driverId parameter is kept for compatibility but not used when useApi=true
   /// The service will fetch the numeric MySQL driver ID from ApiService
   static Stream<List<OrderModel>> getOrdersStream({
-    required String driverId, // Kept for compatibility, but not used when useApi=true
+    required String
+        driverId, // Kept for compatibility, but not used when useApi=true
     List<String>? statuses,
-    bool useApi = true, // Toggle to use API or Firebase (for gradual migration)
+    bool useApi = true,
+    bool?
+        paymentStatus, // Toggle to use API or Firebase (for gradual migration)
   }) {
     if (useApi) {
       // Use API polling service - primary method
       // Note: driverId is not used here, service will get numeric ID from ApiService
       return OrderPollingService.instance.startPolling(
-        driverId: driverId, // Passed for stream key generation, but service uses ApiService.getUserId()
+        driverId:
+            driverId, // Passed for stream key generation, but service uses ApiService.getUserId()
         statuses: statuses,
       );
     } else {
@@ -63,4 +67,3 @@ class OrderStreamAdapter {
     );
   }
 }
-

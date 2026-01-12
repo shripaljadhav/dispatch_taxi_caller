@@ -1,0 +1,9 @@
+<?php
+namespace App\Models;
+use Illuminate\Database\Eloquent\Model;
+class OrderStop extends Model {
+    protected $fillable = ['order_id', 'stop_order',
+        'sequence', 'latitude', 'longitude', 'address', 'location_name', 'instructions', 'stop_type', 'status', 'arrived_at', 'completed_at', 'wait_time_minutes', 'additional_charge'];
+    protected $casts = ['latitude' => 'decimal:7', 'longitude' => 'decimal:7', 'additional_charge' => 'decimal:2', 'arrived_at' => 'datetime', 'completed_at' => 'datetime'];
+    public function order() { return $this->belongsTo(Order::class); }
+}

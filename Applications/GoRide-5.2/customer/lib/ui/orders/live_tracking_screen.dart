@@ -35,7 +35,9 @@ class LiveTrackingScreen extends StatelessWidget {
                   final isActive = status.contains('In Progress') || 
                                   status.contains('Active') || 
                                   status.contains('Started') ||
-                                  status.contains('Picked Up');
+                                  status.contains('Picked Up') ||
+                                  status == 'Driver Accepted' ||
+                                  status == 'Driver Arrived';
                   
                   if (!isActive && Navigator.canPop(context)) {
                     Get.back();

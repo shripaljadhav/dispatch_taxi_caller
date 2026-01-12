@@ -104,6 +104,11 @@ class _DemandHeatmapScreenState extends State<DemandHeatmapScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () => Get.back(),
+          tooltip: 'Back'.tr,
+        ),
         backgroundColor: AppColors.primary,
         title: Text(
           'Demand Heatmap',

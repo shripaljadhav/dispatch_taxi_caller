@@ -8,6 +8,7 @@ import 'package:customer/model/service_model.dart';
 import 'package:customer/model/zone_model.dart';
 import 'package:customer/model/coupon_model.dart';
 import 'package:customer/model/payment_model.dart';
+import 'package:customer/model/user_model.dart';
 import 'package:flutter/material.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:customer/services/api_service.dart';
@@ -743,8 +744,10 @@ class BookingFlowController extends GetxController {
       isCreatingOrder.value = true;
       ShowToastDialog.showLoader('Creating order...');
 
-      final customerId = FirebaseAuth.instance.currentUser?.uid;
-      if (customerId == null) {
+      // Get MySQL customer ID from user profile (not Firebase UID)
+      UserModel? currentUser = await _api.getCurrentUser();
+      final customerId = currentUser?.id;
+      if (customerId == null || customerId.isEmpty) {
         ShowToastDialog.closeLoader();
         ShowToastDialog.showToast('Please login to continue');
         isCreatingOrder.value = false;
@@ -762,6 +765,35 @@ class BookingFlowController extends GetxController {
       // Note: lastOrderCreatedAt is now set in the UI before calling createOrder()
       // This prevents rapid duplicate clicks
 
+      // Normalize payment type to lowercase (backend expects: cash, card, wallet, upi, other)
+      String normalizedPaymentType = selectedPaymentMethod.value.toLowerCase().trim();
+      if (normalizedPaymentType == 'cash') {
+        normalizedPaymentType = 'cash';
+      } else if (normalizedPaymentType.contains('card')) {
+        normalizedPaymentType = 'card';
+      } else if (normalizedPaymentType == 'wallet') {
+        normalizedPaymentType = 'wallet';
+      } else if (normalizedPaymentType == 'upi') {
+        normalizedPaymentType = 'upi';
+      } else {
+        normalizedPaymentType = 'other'; // Default fallback
+      }
+
+      // Check wallet balance if payment type is wallet
+      if (normalizedPaymentType == 'wallet') {
+        final walletBalance = double.tryParse(currentUser?.walletAmount ?? '0') ?? 0.0;
+        final fareAmount = double.tryParse(estimatedFare.value) ?? 0.0;
+        
+        if (walletBalance < fareAmount) {
+          ShowToastDialog.closeLoader();
+          isCreatingOrder.value = false;
+          ShowToastDialog.showToast(
+            'Insufficient wallet balance. Your wallet balance (₹${walletBalance.toStringAsFixed(2)}) is less than the ride fare (₹${fareAmount.toStringAsFixed(2)}). Please add money to your wallet or choose another payment method.'
+          );
+          return null;
+        }
+      }
+
       // Create order data map for API
       final orderDataMap = {
         'customer_id': customerId, // MySQL customer ID
@@ -769,10 +801,12 @@ class BookingFlowController extends GetxController {
         if (selectedZone.value?.id != null) 'zone_id': selectedZone.value!.id!,
         'source_latitude': sourceLocation.value!.latitude!,
         'source_longitude': sourceLocation.value!.longitude!,
-        'source_location_name': sourceAddress.value,
+        'source_address': sourceAddress.value, // Backend requires 'source_address'
+        'source_location_name': sourceAddress.value, // Also include for compatibility
         'destination_latitude': destinationLocation.value!.latitude!,
         'destination_longitude': destinationLocation.value!.longitude!,
-        'destination_location_name': destinationAddress.value,
+        'destination_address': destinationAddress.value, // Backend requires 'destination_address'
+        'destination_location_name': destinationAddress.value, // Also include for compatibility
         'distance': distance.value,
         'duration': duration.value,
         'distance_type': distanceType.value,
@@ -783,7 +817,7 @@ class BookingFlowController extends GetxController {
           'ac_non_ac_charges': isAcSelected.value
               ? double.tryParse(selectedService.value!.acCharge ?? '0') ?? 0.0
               : double.tryParse(selectedService.value!.nonAcCharge ?? '0') ?? 0.0,
-        'payment_type': selectedPaymentMethod.value,
+        'payment_type': normalizedPaymentType, // Normalized to lowercase
         'payment_status': 'pending',
         'status': 'Ride Placed',
         if (isScheduled.value && scheduledDateTime.value != null)
@@ -830,6 +864,20 @@ class BookingFlowController extends GetxController {
         lastOrderCreatedAt = null; // Reset on failure
         return null;
       }
+    } on ApiException catch (e) {
+      // Handle API errors (including wallet balance errors from backend)
+      ShowToastDialog.closeLoader();
+      isCreatingOrder.value = false;
+      
+      // Check if it's a wallet balance error (422 status)
+      if (e.statusCode == 422 && e.message.toLowerCase().contains('wallet')) {
+        ShowToastDialog.showToast(e.message);
+      } else {
+        ShowToastDialog.showToast('Failed to create order: ${e.message}');
+      }
+      
+      lastOrderCreatedAt = null; // Reset on failure
+      return null;
     } catch (e) {
       log('Error creating order: $e');
       ShowToastDialog.closeLoader();

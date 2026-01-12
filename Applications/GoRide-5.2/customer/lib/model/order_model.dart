@@ -82,10 +82,11 @@ class OrderModel {
       this.zoneId});
 
   OrderModel.fromJson(Map<String, dynamic> json) {
-    serviceId = json['serviceId']?.toString();
-    sourceLocationName = json['sourceLocationName'];
-    paymentType = json['paymentType'];
-    destinationLocationName = json['destinationLocationName'];
+    serviceId = json['serviceId']?.toString() ?? json['service_id']?.toString();
+    // Handle both camelCase and snake_case for location names
+    sourceLocationName = json['sourceLocationName'] ?? json['source_location_name'];
+    paymentType = json['paymentType'] ?? json['payment_type'];
+    destinationLocationName = json['destinationLocationName'] ?? json['destination_location_name'];
     sourceLocationLAtLng = json['sourceLocationLAtLng'] != null
         ? LocationLatLng.fromJson(json['sourceLocationLAtLng'])
         : null;
@@ -101,26 +102,57 @@ class OrderModel {
         ? VehicleInformation.fromJson(json['vehicleInformation'])
         : null;
     // Convert all String? fields, ensuring they're strings
+    // Handle both camelCase and snake_case from backend
     id = json['id']?.toString();
-    userId = json['userId']?.toString();
-    offerRate = json['offerRate']?.toString();
-    finalRate = json['finalRate']?.toString() ?? '0.0';
+    userId = json['userId']?.toString() ?? json['customer_id']?.toString() ?? json['user_id']?.toString();
+    offerRate = json['offerRate']?.toString() ?? json['offer_rate']?.toString();
+    finalRate = json['finalRate']?.toString() ?? json['final_rate']?.toString() ?? '0.0';
     distance = json['distance']?.toString();
-    distanceType = json['distanceType']?.toString();
+    distanceType = json['distanceType']?.toString() ?? json['distance_type']?.toString();
     status = json['status']?.toString();
-    driverId = json['driverId']?.toString();
+    // Handle both camelCase and snake_case - ensure we handle int, string, and null
+    if (json['driverId'] != null) {
+      driverId = json['driverId'] is String ? json['driverId'] : json['driverId'].toString();
+    } else if (json['driver_id'] != null) {
+      driverId = json['driver_id'] is String ? json['driver_id'] : json['driver_id'].toString();
+    } else {
+      driverId = null;
+    }
     duration = json['duration']?.toString();
     otp = json['otp']?.toString();
-    totalHoldingCharges = json['totalHoldingCharges']?.toString() ?? "0.0";
-    acNonAcCharges = json['acNonAcCharges']?.toString();
-    rideHoldTimeMinutes = json['rideHoldTimeMinutes']?.toString();
-    createdDate = json['createdDate'];
-    updateDate = json['updateDate'];
-    acceptHoldTime = json['acceptHoldTime'];
-    acceptedDriverId = json['acceptedDriverId'];
-    rejectedDriverId = json['rejectedDriverId'];
-    paymentStatus = json['paymentStatus'];
-    isAcSelected = json['isAcSelected'];
+    totalHoldingCharges = json['totalHoldingCharges']?.toString() ?? json['hold_charges']?.toString() ?? "0.0";
+    acNonAcCharges = json['acNonAcCharges']?.toString() ?? json['ac_non_ac_charges']?.toString();
+    rideHoldTimeMinutes = json['rideHoldTimeMinutes']?.toString() ?? json['hold_minutes']?.toString();
+    createdDate = json['createdDate'] ?? json['created_at'];
+    updateDate = json['updateDate'] ?? json['updated_at'];
+    acceptHoldTime = json['acceptHoldTime'] ?? json['accepted_at'];
+    acceptedDriverId = json['acceptedDriverId'] ?? json['accepted_driver_ids'];
+    rejectedDriverId = json['rejectedDriverId'] ?? json['rejected_driver_ids'];
+    // Handle paymentStatus as both int (0/1) and bool (false/true)
+    if (json['paymentStatus'] != null) {
+      if (json['paymentStatus'] is bool) {
+        paymentStatus = json['paymentStatus'] as bool;
+      } else if (json['paymentStatus'] is int) {
+        paymentStatus = (json['paymentStatus'] as int) == 1;
+      } else if (json['paymentStatus'] is String) {
+        paymentStatus = json['paymentStatus'].toString().toLowerCase() == 'true' || json['paymentStatus'].toString() == '1';
+      } else {
+        paymentStatus = false;
+      }
+    } else if (json['payment_status'] != null) {
+      if (json['payment_status'] is bool) {
+        paymentStatus = json['payment_status'] as bool;
+      } else if (json['payment_status'] is int) {
+        paymentStatus = (json['payment_status'] as int) == 1;
+      } else if (json['payment_status'] is String) {
+        paymentStatus = json['payment_status'].toString().toLowerCase() == 'true' || json['payment_status'].toString() == '1';
+      } else {
+        paymentStatus = false;
+      }
+    } else {
+      paymentStatus = false;
+    }
+    isAcSelected = json['isAcSelected'] ?? json['is_ac_selected'];
     position =
         json['position'] != null ? Positions.fromJson(json['position']) : null;
     service =
@@ -185,9 +217,16 @@ class OrderModel {
     data['totalHoldingCharges'] = totalHoldingCharges;
     data['acNonAcCharges'] = acNonAcCharges;
     data['rideHoldTimeMinutes'] = rideHoldTimeMinutes;
-    data['createdDate'] = createdDate;
-    data['updateDate'] = updateDate;
-    data['acceptHoldTime'] = acceptHoldTime;
+    // Handle DateTime serialization - convert to ISO string if it's a DateTime
+    if (createdDate != null) {
+      data['createdDate'] = createdDate is DateTime ? createdDate.toIso8601String() : createdDate;
+    }
+    if (updateDate != null) {
+      data['updateDate'] = updateDate is DateTime ? updateDate.toIso8601String() : updateDate;
+    }
+    if (acceptHoldTime != null) {
+      data['acceptHoldTime'] = acceptHoldTime is DateTime ? acceptHoldTime.toIso8601String() : acceptHoldTime;
+    }
     data['acceptedDriverId'] = acceptedDriverId;
     data['rejectedDriverId'] = rejectedDriverId;
     data['paymentStatus'] = paymentStatus;

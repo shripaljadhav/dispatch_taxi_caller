@@ -11,7 +11,11 @@ class SendNotification {
   static final _scopes = ['https://www.googleapis.com/auth/firebase.messaging'];
 
   static Future getCharacters() {
-    return http.get(Uri.parse(Constant.jsonNotificationFileURL.toString()));
+    final url = Constant.jsonNotificationFileURL?.toString() ?? '';
+    if (url.isEmpty) {
+      throw Exception('Notification file URL is not configured');
+    }
+    return http.get(Uri.parse(url));
   }
 
   static Future<String> getAccessToken() async {
@@ -28,6 +32,15 @@ class SendNotification {
 
   static sendOneNotification({required String token, required String title, required String body, required Map<String, dynamic> payload}) async {
     try {
+      // Check if notification configuration is available
+      if (Constant.jsonNotificationFileURL.isEmpty || Constant.senderId.isEmpty) {
+        debugPrint("⚠️ [Notification] Notification configuration missing - jsonNotificationFileURL or senderId is empty");
+        debugPrint("⚠️ [Notification] This is expected if using backend notifications instead");
+        // Return false to indicate notification wasn't sent via FCM
+        // The backend should handle notifications instead
+        return false;
+      }
+      
       final String accessToken = await getAccessToken();
       debugPrint("accessToken=======${Constant.senderId}>");
       debugPrint(accessToken);

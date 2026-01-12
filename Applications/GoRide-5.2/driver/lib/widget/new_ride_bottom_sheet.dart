@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
+import 'dart:developer';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:driver/model/order_model.dart';
+import 'package:driver/model/user_model.dart';
+import 'package:driver/services/api_repository.dart';
+import 'package:driver/utils/ringtone_service.dart';
 
 /// Ola/Uber Style New Ride Bottom Sheet
 /// Shows when a new ride request comes in with 30-second countdown
@@ -29,7 +33,9 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
   late Timer _timer;
   int _secondsRemaining = 30;
   bool _isAccepting = false;
-  final AudioPlayer _audioPlayer = AudioPlayer();
+  UserModel? _customerModel;
+  bool _isLoadingCustomer = true;
+  final ApiRepository _api = ApiRepository();
 
   @override
   void initState() {
@@ -49,11 +55,14 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
     _animationController.forward();
     _startCountdown();
 
-    // Play notification sound
-    _playNotificationSound();
+    // Start continuous ringtone (like Uber - plays continuously until accept/reject)
+    RingtoneService.startRinging();
 
     // Haptic feedback
     HapticFeedback.heavyImpact();
+    
+    // Load customer information
+    _loadCustomerData();
   }
 
   void _startCountdown() {
@@ -74,11 +83,31 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
     });
   }
 
-  void _playNotificationSound() async {
+  Future<void> _loadCustomerData() async {
+    if (widget.order.userId == null || widget.order.userId!.isEmpty) {
+      setState(() {
+        _isLoadingCustomer = false;
+      });
+      return;
+    }
+    
     try {
-      await _audioPlayer.play(AssetSource('sounds/new_ride.mp3'));
+      log('📞 [NewRideBottomSheet] Loading customer data for userId: ${widget.order.userId}');
+      final customer = await _api.getCustomer(widget.order.userId!);
+      if (mounted) {
+        setState(() {
+          _customerModel = customer;
+          _isLoadingCustomer = false;
+        });
+        log('✅ [NewRideBottomSheet] Customer data loaded: ${customer?.fullName}');
+      }
     } catch (e) {
-      print('Failed to play sound: $e');
+      log('❌ [NewRideBottomSheet] Error loading customer: $e');
+      if (mounted) {
+        setState(() {
+          _isLoadingCustomer = false;
+        });
+      }
     }
   }
 
@@ -96,6 +125,9 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
     setState(() => _isAccepting = true);
     _timer.cancel();
     _animationController.stop();
+    
+    // Stop ringtone when accepting
+    await RingtoneService.stopRinging();
 
     HapticFeedback.heavyImpact();
 
@@ -124,21 +156,27 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
       await widget.onAccept(widget.order);
       
       if (mounted) {
-        Navigator.pop(context); // Close loading
-        Navigator.pop(context); // Close bottom sheet
+        // Close loading dialog
+        if (Navigator.canPop(context)) {
+          Navigator.pop(context);
+        }
         
-        // Navigate to ride details
-        Navigator.pushNamed(
-          context,
-          '/ride-details',
-          arguments: widget.order,
-        );
+        // Close bottom sheet
+        if (Navigator.canPop(context)) {
+          Navigator.pop(context);
+        }
+        
+        // Don't navigate to /ride-details route - let HomeController handle tab switching
+        // The order notification handler will switch to active orders tab
         
         _showSnackBar('Ride accepted! Navigate to pickup', Colors.green);
       }
     } catch (e) {
       if (mounted) {
-        Navigator.pop(context); // Close loading
+        // Close loading dialog safely
+        if (Navigator.canPop(context)) {
+          Navigator.pop(context);
+        }
         setState(() => _isAccepting = false);
         
         String message = 'Ride already accepted by another driver';
@@ -162,9 +200,13 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
     }
   }
 
-  void _handleReject() {
+  void _handleReject() async {
     _timer.cancel();
     _animationController.stop();
+    
+    // Stop ringtone when rejecting
+    await RingtoneService.stopRinging();
+    
     widget.onReject(widget.order);
     Navigator.pop(context);
     _showSnackBar('Ride rejected', Colors.grey);
@@ -185,7 +227,8 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
   void dispose() {
     _timer.cancel();
     _animationController.dispose();
-    _audioPlayer.dispose();
+    // Stop ringtone when bottom sheet is disposed
+    RingtoneService.stopRinging();
     super.dispose();
   }
 
@@ -298,7 +341,7 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
                       iconColor: Colors.green,
                       label: 'PICKUP',
                       address: widget.order.sourceLocationName ?? '',
-                      distance: widget.order.pickupDistanceText ?? '',
+                      distance: '', // Pickup distance not available in OrderModel
                     ),
                     const SizedBox(height: 12),
                     
@@ -327,7 +370,7 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
                       iconColor: Colors.red,
                       label: 'DROP-OFF',
                       address: widget.order.destinationLocationName ?? '',
-                      distance: widget.order.rideDistanceText ?? '',
+                      distance: '', // Ride distance not available in OrderModel
                     ),
                     const SizedBox(height: 16),
 
@@ -338,7 +381,7 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
                           child: _buildInfoCard(
                             icon: Icons.attach_money,
                             label: 'FARE',
-                            value: '₹${widget.order.finalRate.toStringAsFixed(0)}',
+                            value: '₹${widget.order.finalRate ?? '0'}',
                             color: Colors.green,
                           ),
                         ),
@@ -347,7 +390,7 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
                           child: _buildInfoCard(
                             icon: Icons.access_time,
                             label: 'DURATION',
-                            value: widget.order.durationText,
+                            value: widget.order.duration ?? '0 min',
                             color: Colors.blue,
                           ),
                         ),
@@ -361,7 +404,7 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
                           child: _buildInfoCard(
                             icon: Icons.payment,
                             label: 'PAYMENT',
-                            value: widget.order.paymentType.toUpperCase(),
+                            value: (widget.order.paymentType ?? 'cash').toUpperCase(),
                             color: Colors.orange,
                           ),
                         ),
@@ -370,7 +413,10 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
                           child: _buildInfoCard(
                             icon: Icons.directions_car,
                             label: 'SERVICE',
-                            value: widget.order.service.name,
+                            value: widget.order.service?.title?.firstWhere(
+                              (t) => t.type == 'en',
+                              orElse: () => widget.order.service!.title!.first,
+                            ).title ?? 'Service',
                             color: Colors.purple,
                           ),
                         ),
@@ -499,7 +545,7 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
           const Icon(Icons.near_me, color: Colors.white, size: 20),
           const SizedBox(width: 8),
           Text(
-            '${widget.order.pickupDistanceText} away',
+            '${widget.order.distance ?? '0'} ${widget.order.distanceType ?? 'km'} away',
             style: const TextStyle(
               color: Colors.white,
               fontSize: 16,
@@ -626,6 +672,22 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
   }
 
   Widget _buildCustomerCard() {
+    // Calculate customer rating
+    double customerRating = 5.0;
+    if (_customerModel != null && 
+        _customerModel!.reviewsCount != null && 
+        _customerModel!.reviewsSum != null) {
+      try {
+        final reviewsCount = double.tryParse(_customerModel!.reviewsCount ?? '0') ?? 0;
+        final reviewsSum = double.tryParse(_customerModel!.reviewsSum ?? '0') ?? 0;
+        if (reviewsCount > 0) {
+          customerRating = reviewsSum / reviewsCount;
+        }
+      } catch (e) {
+        log('Error calculating rating: $e');
+      }
+    }
+    
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -635,58 +697,68 @@ class _NewRideBottomSheetState extends State<NewRideBottomSheet>
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.purple[100]!),
       ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: Colors.purple[200],
-            backgroundImage: widget.order.customer.profilePic != null
-                ? NetworkImage(widget.order.customer.profilePic!)
-                : null,
-            child: widget.order.customer.profilePic == null
-                ? const Icon(Icons.person, color: Colors.white)
-                : null,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: _isLoadingCustomer
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(16.0),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          : Row(
               children: [
-                Text(
-                  widget.order.customer.fullName.isNotEmpty
-                      ? widget.order.customer.fullName
-                      : 'Customer',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
+                CircleAvatar(
+                  radius: 24,
+                  backgroundColor: Colors.purple[200],
+                  backgroundImage: _customerModel?.profilePic != null && 
+                                   _customerModel!.profilePic!.isNotEmpty
+                      ? NetworkImage(_customerModel!.profilePic!)
+                      : null,
+                  child: _customerModel?.profilePic == null || 
+                         _customerModel!.profilePic!.isEmpty
+                      ? const Icon(Icons.person, color: Colors.white)
+                      : null,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _customerModel?.fullName ?? 'Customer',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _customerModel != null && 
+                        _customerModel!.phoneNumber != null
+                            ? '${_customerModel!.countryCode ?? ''} ${_customerModel!.phoneNumber}'
+                            : 'N/A',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: Colors.grey[600],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  widget.order.customer.phoneNumber,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey[600],
-                  ),
+                Row(
+                  children: [
+                    const Icon(Icons.star, color: Colors.amber, size: 20),
+                    const SizedBox(width: 4),
+                    Text(
+                      customerRating.toStringAsFixed(1),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ),
-          Row(
-            children: [
-              const Icon(Icons.star, color: Colors.amber, size: 20),
-              const SizedBox(width: 4),
-              Text(
-                widget.order.customer.rating.toStringAsFixed(1),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

@@ -282,7 +282,13 @@ class InterCityOrderScreen extends StatelessWidget {
                                                           ),
                                                         ),
                                                         Visibility(
-                                                          visible: orderModel.status == Constant.ridePlaced && Constant.biddingEnabled,
+                                                          // Only show "View BIDS" button if:
+                                                          // 1. Order status is "Ride Placed"
+                                                          // 2. Bidding is enabled globally
+                                                          // 3. Order is actually a bid order (acceptedDriverId is not null)
+                                                          visible: orderModel.status == Constant.ridePlaced && 
+                                                                  Constant.biddingEnabled && 
+                                                                  orderModel.acceptedDriverId != null,
                                                           child: ButtonThem.buildButton(
                                                             context,
                                                             title: "View bids (${orderModel.acceptedDriverId != null ? orderModel.acceptedDriverId!.length.toString() : "0"})".tr,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:driver/services/api_repository.dart';
 import 'package:driver/services/api_service.dart';
 
 class DriverTiersScreen extends StatefulWidget {
@@ -26,19 +27,39 @@ class _DriverTiersScreenState extends State<DriverTiersScreen> {
   Future<void> _loadTierData() async {
     setState(() => _isLoading = true);
     try {
-      final myTierResponse = await ApiService.get('/mobile/driver/my-tier');
-      final tiersResponse = await ApiService.get('/mobile/driver/tiers');
-      final badgesResponse = await ApiService.get('/mobile/driver/badges');
+      final api = ApiRepository();
+      // Use ApiService.instance directly since ApiRepository._api is private
+      final apiService = ApiService.instance;
       
-      if (myTierResponse['success']) {
+      final myTierResponse = await apiService.get<Map<String, dynamic>>(
+        '/mobile/driver/my-tier',
+        requireAuth: true,
+        parser: (data) => data as Map<String, dynamic>,
+      );
+      
+      final tiersResponse = await apiService.get<List>(
+        '/mobile/driver/tiers',
+        requireAuth: true,
+        parser: (data) {
+          if (data is Map && data['data'] != null) {
+            return data['data'] as List;
+          }
+          return data as List;
+        },
+      );
+      
+      if (myTierResponse.success && myTierResponse.data != null) {
+        final data = myTierResponse.data!;
         setState(() {
-          _currentTier = myTierResponse['data']['tier'] ?? 'Bronze';
-          _points = int.tryParse(myTierResponse['data']['points'].toString()) ?? 0;
-          _pointsToNext = int.tryParse(myTierResponse['data']['points_to_next'].toString()) ?? 0;
-          _badges = myTierResponse['data']['badges'] ?? [];
-          _allTiers = tiersResponse['data'] ?? [];
+          _currentTier = data['tier']?.toString() ?? 'Bronze';
+          _points = int.tryParse(data['points']?.toString() ?? '0') ?? 0;
+          _pointsToNext = int.tryParse(data['points_to_next']?.toString() ?? '0') ?? 0;
+          _badges = (data['badges'] as List?) ?? [];
+          _allTiers = tiersResponse.success && tiersResponse.data != null ? tiersResponse.data! : [];
           _isLoading = false;
         });
+      } else {
+        setState(() => _isLoading = false);
       }
     } catch (e) {
       setState(() => _isLoading = false);

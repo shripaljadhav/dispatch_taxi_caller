@@ -1,0 +1,168 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Zone;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * @OA\Tag(
+ *     name="Zones",
+ *     description="API endpoints for zone management"
+ * )
+ */
+class ZoneController extends Controller
+{
+    public function __construct()
+    {
+        //
+    }
+
+    /**
+     * @OA\Get(
+     *     path="/zones",
+     *     summary="Get list of zones",
+     *     description="Retrieves a paginated list of zones",
+     *     tags={"Zones"},
+     *     @OA\Parameter(
+     *         name="search",
+     *         in="query",
+     *         description="Search by zone name",
+     *         required=false,
+     *         @OA\Schema(type="string")
+     *     ),
+     *     @OA\Parameter(
+     *         name="is_published",
+     *         in="query",
+     *         description="Filter by published status",
+     *         required=false,
+     *         @OA\Schema(type="boolean")
+     *     ),
+     *     @OA\Response(
+     *         response=200,
+     *         description="Zones retrieved successfully",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="data", type="array", @OA\Items(type="object"))
+     *         )
+     *     )
+     * )
+     */
+    public function index(Request $request)
+    {
+        try {
+            $query = Zone::query();
+
+            // Search
+            if ($request->has('search')) {
+                $search = $request->get('search');
+                $query->where('name', 'like', "%{$search}%");
+            }
+
+            // Filter by published
+            if ($request->has('is_published')) {
+                $query->where('is_published', $request->boolean('is_published'));
+            }
+
+            // Filter by active
+            if ($request->has('is_active')) {
+                $query->where('is_active', $request->boolean('is_active'));
+            }
+
+            // Sort
+            $sortBy = $request->get('sort_by', 'created_at');
+            $sortOrder = $request->get('sort_order', 'desc');
+            $query->orderBy($sortBy, $sortOrder);
+
+            // Pagination
+            $perPage = min($request->get('per_page', 15), 100);
+            $zones = $query->paginate($perPage);
+
+            // Transform data to include simple name string
+            $transformedData = $zones->map(function ($zone) {
+                $name = '';
+                
+                // Check if name_translations exists
+                if ($zone->name_translations) {
+                    $translations = is_array($zone->name_translations) 
+                        ? $zone->name_translations 
+                        : json_decode($zone->name_translations, true);
+                    
+                    if (is_array($translations)) {
+                        // Check if it's key-value format: {"en":"Zone Name","es":"Nombre"}
+                        if (isset($translations['en'])) {
+                            $name = $translations['en'];
+                        } elseif (isset($translations[0]) && is_array($translations[0])) {
+                            // Array format: [{"type":"en","name":"Zone Name"}]
+                            $enTranslation = collect($translations)->firstWhere('type', 'en');
+                            $name = $enTranslation['name'] ?? ($translations[0]['name'] ?? '');
+                        } else {
+                            // Fallback: get first value
+                            $name = reset($translations) ?: '';
+                        }
+                    }
+                }
+                
+                // Fallback to name field if translations didn't work
+                if (empty($name)) {
+                    $name = $zone->getAttribute('name') ?? '';
+                }
+                
+                $zoneArray = $zone->toArray();
+                $zoneArray['name'] = $name;
+                return $zoneArray;
+            });
+
+            return response()->json(['success' => false, 'message' => 'Failed to fetch zones', 'data' => null], 200);
+        } catch (\Exception $e) {
+            Log::error('Error fetching zone', ['id' => $id, 'error' => $e->getMessage()]);
+            return response()->json(['success' => false, 'message' => 'Failed to fetch zone', 'data' => null], 200);
+        } catch (\Exception $e) {
+            Log::error('Error updating zone', ['id' => $id, 'error' => $e->getMessage()]);
+            return response()->json(['success' => false, 'message' => 'Zone not found', 'data' => null], 200);
+        }
+    }
+
+    /**
+     * @OA\Delete(
+     *     path="/zones/{id}",
+     *     summary="Delete zone",
+     *     description="Deletes a specific zone",
+     *     tags={"Zones"},
+     *     security={{"bearerAuth": {}}},
+     *     @OA\Parameter(
+     *         name="id",
+     *         in="path",
+     *         required=true,
+     *         description="Zone ID",
+     *         @OA\Schema(type="integer", example=1)
+     *     ),
+     *     @OA\Response(
+     *         response=200,
+     *         description="Zone deleted successfully",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="message", type="string", example="Zone deleted successfully")
+     *         )
+     *     ),
+     *     @OA\Response(response=404, description="Zone not found"),
+     *     @OA\Response(response=500, description="Server error")
+     * )
+     * 
+     * Remove the specified zone.
+     */
+    public function destroy($id)
+    {
+        try {
+            $zone = Zone::findOrFail($id);
+            $this->dualWriteService->deleteModel($zone);
+            return response()->json(['success' => false, 'message' => 'Zone deleted successfully', 'data' => null], 200);
+        } catch (\Exception $e) {
+            Log::error('Error deleting zone', ['id' => $id, 'error' => $e->getMessage()]);
+            return response()->json(['success' => false, 'message' => 'Zone not found', 'data' => null], 200);
+        }
+    }
+}

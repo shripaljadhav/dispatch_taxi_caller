@@ -28,7 +28,9 @@ import 'package:customer/payment/xenditModel.dart';
 import 'package:customer/payment/xenditScreen.dart';
 import 'package:customer/services/api_repository.dart';
 import 'package:customer/services/api_service.dart';
+import 'package:customer/services/auth_service.dart';
 import 'package:customer/themes/app_colors.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_paypal/flutter_paypal.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
@@ -83,7 +85,30 @@ class PaymentOrderController extends GetxController {
         Stripe.merchantIdentifier = 'United Cab';
         Stripe.instance.applySettings();
         setRef();
-        selectedPaymentMethod.value = orderModel.value.paymentType.toString();
+        
+        // Auto-select payment method based on order's paymentType
+        // Match by name (case-insensitive) to ensure correct selection
+        final orderPaymentType = orderModel.value.paymentType?.toString().toLowerCase() ?? '';
+        if (orderPaymentType.isNotEmpty) {
+          // Try to match with available payment methods
+          if (paymentModel.value.cash != null && 
+              paymentModel.value.cash!.name.toString().toLowerCase() == orderPaymentType) {
+            selectedPaymentMethod.value = paymentModel.value.cash!.name.toString();
+          } else if (paymentModel.value.strip != null && 
+                     paymentModel.value.strip!.name.toString().toLowerCase() == orderPaymentType) {
+            selectedPaymentMethod.value = paymentModel.value.strip!.name.toString();
+          } else if (paymentModel.value.wallet != null && 
+                     paymentModel.value.wallet!.name.toString().toLowerCase() == orderPaymentType) {
+            selectedPaymentMethod.value = paymentModel.value.wallet!.name.toString();
+          } else if (paymentModel.value.razorpay != null && 
+                     paymentModel.value.razorpay!.name.toString().toLowerCase() == orderPaymentType) {
+            selectedPaymentMethod.value = paymentModel.value.razorpay!.name.toString();
+          } else {
+            // Fallback: use the order's paymentType directly
+            selectedPaymentMethod.value = orderModel.value.paymentType.toString();
+          }
+          debugPrint('✅ [PaymentOrder] Auto-selected payment method: ${selectedPaymentMethod.value} (from order paymentType: ${orderModel.value.paymentType})');
+        }
 
         razorPay.on(Razorpay.EVENT_PAYMENT_SUCCESS, handlePaymentSuccess);
         razorPay.on(Razorpay.EVENT_EXTERNAL_WALLET, handleExternalWaller);
@@ -194,25 +219,124 @@ class PaymentOrderController extends GetxController {
   }
 
   completeCashOrder() async {
+    ShowToastDialog.showLoader("Please wait..");
+    
+    // Check if user is authenticated before proceeding
+    var token = await ApiService.instance.getToken();
+    if (token == null || token.isEmpty) {
+      debugPrint('⚠️ [CashPayment] No token found, attempting to refresh...');
+      // Try to refresh token if Firebase user exists
+      final firebaseUser = await FirebaseAuth.instance.currentUser;
+      if (firebaseUser != null) {
+        try {
+          final authService = AuthService.instance;
+          final refreshed = await authService.refreshToken(userType: 'customer');
+          if (refreshed) {
+            token = await ApiService.instance.getToken();
+            debugPrint('✅ [CashPayment] Token refreshed successfully');
+          } else {
+            ShowToastDialog.closeLoader();
+            ShowToastDialog.showToast("Please log in again to continue.".tr);
+            debugPrint('❌ [CashPayment] Token refresh failed');
+            return;
+          }
+        } catch (e) {
+          ShowToastDialog.closeLoader();
+          ShowToastDialog.showToast("Please log in again to continue.".tr);
+          debugPrint('❌ [CashPayment] Error refreshing token: $e');
+          return;
+        }
+      } else {
+        ShowToastDialog.closeLoader();
+        ShowToastDialog.showToast("Please log in again to continue.".tr);
+        debugPrint('❌ [CashPayment] No Firebase user found');
+        return;
+      }
+    }
+    
     orderModel.value.paymentType = selectedPaymentMethod.value;
     orderModel.value.status = Constant.rideComplete;
     orderModel.value.coupon = selectedCouponModel.value;
-
-    await SendNotification.sendOneNotification(
-        token: driverUserModel.value.fcmToken.toString(),
-        title: 'Payment changed.',
-        body: '${userModel.value.fullName} has changed payment method.',
-        payload: {});
+    // For cash payment, paymentStatus remains false until driver confirms
+    orderModel.value.paymentStatus = false;
 
     try {
-      await _api.updateOrder(
-          orderModel.value.id.toString(), orderModel.value.toJson());
+      // Prepare order update data - only send necessary fields to avoid DateTime serialization issues
+      final orderUpdateData = <String, dynamic>{
+        'paymentType': orderModel.value.paymentType,
+        'paymentStatus': orderModel.value.paymentStatus,
+        'status': orderModel.value.status,
+        if (orderModel.value.coupon != null) 'coupon': orderModel.value.coupon!.toJson(),
+      };
+      debugPrint('📦 [CashPayment] Order update payload: $orderUpdateData');
+      debugPrint('📦 [CashPayment] Payment Type: ${orderModel.value.paymentType}');
+      debugPrint('📦 [CashPayment] Payment Status: ${orderModel.value.paymentStatus}');
+      debugPrint('📦 [CashPayment] Status: ${orderModel.value.status}');
+      
+      // Update order via API first
+      final updateSuccess = await _api.updateOrder(
+          orderModel.value.id.toString(), orderUpdateData);
+      
+      if (!updateSuccess) {
+        ShowToastDialog.closeLoader();
+        ShowToastDialog.showToast("Failed to update order. Please try again.".tr);
+        debugPrint('❌ [CashPayment] Order update failed');
+        return;
+      }
+      
+      debugPrint('✅ [CashPayment] Order updated successfully');
+      
+      // Ensure driver data is loaded with FCM token
+      if (driverUserModel.value.fcmToken == null || driverUserModel.value.fcmToken!.isEmpty) {
+        debugPrint('⚠️ [CashPayment] Driver FCM token not loaded, fetching driver data...');
+        final driver = await _api.getDriver(orderModel.value.driverId.toString());
+        if (driver != null) {
+          driverUserModel.value = driver;
+          debugPrint('✅ [CashPayment] Driver data loaded, FCM token: ${driver.fcmToken != null && driver.fcmToken!.isNotEmpty ? "present" : "missing"}');
+        }
+      }
+      
+      // Send notification to driver about cash payment request
+      if (driverUserModel.value.fcmToken != null && driverUserModel.value.fcmToken!.isNotEmpty) {
+        Map<String, dynamic> playLoad = <String, dynamic>{
+          "type": "cash_payment_request",
+          "orderId": orderModel.value.id,
+          "order_id": orderModel.value.id, // Also send snake_case for compatibility
+          "amount": total.value.toString(),
+        };
+
+        debugPrint('📱 [CashPayment] Sending notification to driver');
+        debugPrint('📱 [CashPayment] FCM Token: ${driverUserModel.value.fcmToken!.substring(0, 20)}...');
+        debugPrint('📱 [CashPayment] Order ID: ${orderModel.value.id}');
+        debugPrint('📱 [CashPayment] Amount: ${total.value}');
+        
+        final notificationSent = await SendNotification.sendOneNotification(
+            token: driverUserModel.value.fcmToken.toString(),
+            title: 'Cash Payment Request',
+            body: '${userModel.value.fullName} has requested to pay ${Constant.amountShow(amount: total.value.toString())} in cash. Please confirm the payment.',
+            payload: playLoad);
+        
+        if (notificationSent) {
+          debugPrint('✅ [CashPayment] Notification sent successfully');
+        } else {
+          debugPrint('❌ [CashPayment] Failed to send notification');
+        }
+      } else {
+        debugPrint('❌ [CashPayment] Driver FCM token is missing or empty');
+        debugPrint('❌ [CashPayment] Driver ID: ${orderModel.value.driverId}');
+        debugPrint('❌ [CashPayment] Driver FCM Token: ${driverUserModel.value.fcmToken}');
+      }
+      
+      ShowToastDialog.closeLoader();
       Get.back();
       ShowToastDialog.showToast(
           "Your payment request sent to driver please wait to the conformation"
               .tr);
     } catch (e) {
-      debugPrint('❌ Error updating order: $e');
+      ShowToastDialog.closeLoader();
+      debugPrint('❌ [CashPayment] Error: $e');
+      debugPrint('❌ [CashPayment] Stack trace: ${StackTrace.current}');
+      ShowToastDialog.showToast("Error sending payment request: $e");
     }
   }
 
@@ -236,6 +360,16 @@ class PaymentOrderController extends GetxController {
 
   calculateAmount() async {
     taxAmount.value = 0.0;
+    
+    // Check if service exists, if not, use default values
+    if (orderModel.value.service == null) {
+      print('⚠️ [PaymentOrderController] Service is null, cannot calculate amount');
+      amount.value = double.tryParse(orderModel.value.finalRate?.toString() ?? '0.0') ?? 0.0;
+      subTotal.value = amount.value;
+      total.value = amount.value;
+      return;
+    }
+    
     String formatTime(String? time) {
       if (time == null || !time.contains(":")) {
         return "00:00";
@@ -245,8 +379,8 @@ class PaymentOrderController extends GetxController {
       return "${parts[0].padLeft(2, '0')}:${parts[1].padLeft(2, '0')}";
     }
 
-    startNightTime.value = formatTime(orderModel.value.service!.startNightTime);
-    endNightTime.value = formatTime(orderModel.value.service!.endNightTime);
+    startNightTime.value = formatTime(orderModel.value.service?.startNightTime);
+    endNightTime.value = formatTime(orderModel.value.service?.endNightTime);
 
     List<String> startParts = startNightTime.split(':');
     List<String> endParts = endNightTime.split(':');
@@ -265,54 +399,55 @@ class PaymentOrderController extends GetxController {
     double kmCharge = 0.0;
 
     if (orderModel.value.driverId != null &&
-        orderModel.value.driverId!.isNotEmpty) {
+        orderModel.value.driverId!.isNotEmpty &&
+        driverUserModel.value.vehicleInformation != null) {
       nonAcChargeValue = double.tryParse(driverUserModel
-              .value.vehicleInformation!.nonAcPerKmRate
-              .toString()) ??
+              .value.vehicleInformation?.nonAcPerKmRate
+              ?.toString() ?? '0.0') ??
           0.0;
       acChargeValue = double.tryParse(driverUserModel
-              .value.vehicleInformation!.nonAcPerKmRate
-              .toString()) ??
+              .value.vehicleInformation?.nonAcPerKmRate
+              ?.toString() ?? '0.0') ??
           0.0;
       kmCharge = double.tryParse(
-              driverUserModel.value.vehicleInformation!.perKmRate ?? '0.0') ??
+              driverUserModel.value.vehicleInformation?.perKmRate ?? '0.0') ??
           0.0;
-    } else {
+    } else if (orderModel.value.service != null) {
       nonAcChargeValue =
-          double.tryParse(orderModel.value.service!.nonAcCharge.toString()) ??
+          double.tryParse(orderModel.value.service!.nonAcCharge?.toString() ?? '0.0') ??
               0.0;
       acChargeValue =
-          double.tryParse(orderModel.value.service!.acCharge.toString()) ?? 0.0;
+          double.tryParse(orderModel.value.service!.acCharge?.toString() ?? '0.0') ?? 0.0;
       kmCharge =
           double.tryParse(orderModel.value.service!.kmCharge ?? '0.0') ?? 0.0;
     }
 
+    // perMinuteCharge is String? in ServiceModel, so parse it
+    double perMinuteChargeValue = double.tryParse(
+        orderModel.value.service?.perMinuteCharge?.toString() ?? '0.0') ?? 0.0;
     totalChargeOfMinute.value =
-        double.parse(durationValueInMinutes.toString()) *
-            double.parse(orderModel.value.service!.perMinuteCharge.toString());
+        double.parse(durationValueInMinutes.toString()) * perMinuteChargeValue;
     basicFareCharge.value =
-        double.parse(orderModel.value.service!.basicFareCharge.toString());
+        double.tryParse(orderModel.value.service?.basicFareCharge?.toString() ?? '0.0') ?? 0.0;
     holdingCharge.value =
-        double.parse(orderModel.value.totalHoldingCharges.toString());
-    if (distance <=
-        double.parse(orderModel.value.service!.basicFare.toString())) {
+        double.tryParse(orderModel.value.totalHoldingCharges?.toString() ?? '0.0') ?? 0.0;
+    
+    double basicFare = double.tryParse(orderModel.value.service?.basicFare?.toString() ?? '0.0') ?? 0.0;
+    
+    if (distance <= basicFare) {
       if (currentTime.isAfter(startNightTimeString) &&
           currentTime.isBefore(endNightTimeString)) {
-        amount.value = amount.value *
-            double.parse(orderModel.value.service!.nightCharge.toString());
+        double nightCharge = double.tryParse(orderModel.value.service?.nightCharge?.toString() ?? '1.0') ?? 1.0;
+        amount.value = amount.value * nightCharge;
       } else {
-        amount.value =
-            double.parse(orderModel.value.service!.basicFareCharge.toString());
+        amount.value = basicFareCharge.value;
       }
     } else {
       double distanceValue =
           double.tryParse(orderModel.value.distance.toString()) ?? 0.0;
-      double basicFareValue =
-          double.tryParse(orderModel.value.service!.basicFare.toString()) ??
-              0.0;
-      double extraDist = distanceValue - basicFareValue;
+      double extraDist = distanceValue - basicFare;
 
-      double perKmCharge = orderModel.value.service!.isAcNonAc == true
+      double perKmCharge = orderModel.value.service?.isAcNonAc == true
           ? orderModel.value.isAcSelected == false
               ? nonAcChargeValue
               : acChargeValue
@@ -321,30 +456,41 @@ class PaymentOrderController extends GetxController {
 
       if (currentTime.isAfter(startNightTimeString) &&
           currentTime.isBefore(endNightTimeString)) {
-        totalChargeOfMinute.value = totalChargeOfMinute.value *
-            double.parse(orderModel.value.service!.nightCharge.toString());
-        basicFareCharge.value = basicFareCharge.value *
-            double.parse(orderModel.value.service!.nightCharge.toString());
-        holdingCharge.value = holdingCharge.value *
-            double.parse(orderModel.value.service!.nightCharge.toString());
+        double nightCharge = double.tryParse(orderModel.value.service?.nightCharge?.toString() ?? '1.0') ?? 1.0;
+        totalChargeOfMinute.value = totalChargeOfMinute.value * nightCharge;
+        basicFareCharge.value = basicFareCharge.value * nightCharge;
+        holdingCharge.value = holdingCharge.value * nightCharge;
       }
     }
 
+    // If finalRate is provided and valid, use it as the total (it already includes all charges)
     if (orderModel.value.finalRate != null &&
-        orderModel.value.finalRate != '0.0') {
-      amount.value = double.parse(orderModel.value.finalRate.toString()) -
-          basicFareCharge.value -
-          totalChargeOfMinute.value -
-          holdingCharge.value;
+        orderModel.value.finalRate != '0.0' &&
+        orderModel.value.finalRate!.isNotEmpty) {
+      double finalRateValue = double.tryParse(orderModel.value.finalRate.toString()) ?? 0.0;
+      if (finalRateValue > 0) {
+        // finalRate is the TOTAL amount including all charges, so use it directly
+        subTotal.value = finalRateValue;
+        // Calculate amount by subtracting charges from total
+        amount.value = finalRateValue - basicFareCharge.value - totalChargeOfMinute.value - holdingCharge.value;
+        // Ensure amount is not negative
+        if (amount.value < 0) {
+          amount.value = 0.0;
+        }
+      } else {
+        // If finalRate is 0 or invalid, use calculated amount
+        subTotal.value = amount.value +
+            basicFareCharge.value +
+            totalChargeOfMinute.value +
+            holdingCharge.value;
+      }
     } else {
-      amount.value = amount.value *
-          double.parse(orderModel.value.service!.nightCharge.toString());
+      // Use calculated amount
+      subTotal.value = amount.value +
+          basicFareCharge.value +
+          totalChargeOfMinute.value +
+          holdingCharge.value;
     }
-
-    subTotal.value = amount.value +
-        basicFareCharge.value +
-        totalChargeOfMinute.value +
-        holdingCharge.value;
 
     print("===>Subtotal${subTotal.value}");
     if (orderModel.value.taxList != null) {

@@ -15,7 +15,7 @@ import 'dart:async';
 class HomeIntercityController extends GetxController {
   final ApiRepository _api = ApiRepository();
   RxInt selectedIndex = 0.obs;
-  List<Widget> widgetOptions = <Widget>[const NewOrderInterCityScreen(), const AcceptedIntercityOrders(), const ActiveIntercityOrderScreen(),const OrderIntercityScreen()];
+  List<Widget> widgetOptions = <Widget>[NewOrderInterCityScreen(), AcceptedIntercityOrders(), ActiveIntercityOrderScreen(), OrderIntercityScreen()];
 
   StreamSubscription? _activeOrdersSubscription;
 

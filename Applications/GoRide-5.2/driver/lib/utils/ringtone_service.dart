@@ -10,15 +10,16 @@ class RingtoneService {
   static int _playCount = 0;
   static const int maxPlayCount = 3;
 
-  // Start playing ringtone (plays 3 times) when new order arrives
+  // Start playing ringtone - plays ONCE (not continuously) for new order notification
+  // Only rings when a truly NEW order arrives, not for existing orders
   static Future<void> startRinging() async {
     if (_isPlaying) {
-      log("🔔 Ringtone already playing");
-      return; // Already playing
+      log("🔔 Ringtone already playing - ignoring duplicate call");
+      return; // Already playing, don't start again
     }
     
     try {
-      log("🔔 Starting ringtone...");
+      log("🔔 Starting ringtone for NEW order (plays once)...");
       
       // Dispose any existing player first
       await stopRinging();
@@ -29,38 +30,34 @@ class RingtoneService {
       // Load audio file from assets
       await _audioPlayer!.setAsset('assets/audio/mixkit-happy-bells-notification-937.mp3');
       
+      // DON'T loop - play once only (like Ola - single notification sound)
+      await _audioPlayer!.setLoopMode(LoopMode.off);
+      
       // Listen for when audio completes
       _playerStateSubscription = _audioPlayer!.playerStateStream.listen((state) {
         if (state.processingState == ProcessingState.completed && _isPlaying) {
-          _playCount++;
-          if (_playCount < maxPlayCount) {
-            // Replay
-            _audioPlayer!.seek(Duration.zero);
-            _audioPlayer!.play();
-          } else {
-            // Stop after 3 plays
-            log("🔔 Ringtone played $_playCount times - stopping");
-            stopRinging();
-          }
+          log("🔔 Ringtone completed - auto stopping");
+          // Auto-stop after playing once
+          stopRinging();
         }
       });
       
       // Set max volume
       await _audioPlayer!.setVolume(1.0);
       
-      // Start playing
+      // Start playing (plays once, then auto-stops)
       await _audioPlayer!.play();
       _isPlaying = true;
       
-      // Auto-stop after 30 seconds if driver doesn't respond
-      _timeoutTimer = Timer(const Duration(seconds: 30), () {
+      // Safety timeout - stop after 10 seconds max (even if audio is longer)
+      _timeoutTimer = Timer(const Duration(seconds: 10), () {
         if (_isPlaying) {
           log("⏰ Ringtone timeout - auto stopping");
           stopRinging();
         }
       });
       
-      log("✅ Ringtone started successfully");
+      log("✅ Ringtone started (will play once and auto-stop)");
     } catch (e) {
       log("❌ Error playing ringtone: $e");
       _isPlaying = false;

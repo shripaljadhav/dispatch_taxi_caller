@@ -28,7 +28,12 @@ class WalletTransactionModel {
   Map<String, dynamic> toJson() {
     final Map<String, dynamic> data = <String, dynamic>{};
     data['amount'] = amount;
-    data['createdDate'] = createdDate;
+    // Convert DateTime to ISO 8601 string for API
+    if (createdDate is DateTime) {
+      data['createdDate'] = (createdDate as DateTime).toIso8601String();
+    } else {
+      data['createdDate'] = createdDate;
+    }
     data['id'] = id;
     data['userId'] = userId;
     data['transactionId'] = transactionId;

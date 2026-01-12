@@ -48,7 +48,12 @@ class UserModel {
     data['reviewsSum'] = reviewsSum;
     data['isActive'] = isActive;
     data['walletAmount'] = walletAmount;
-    data['createdAt'] = createdAt;
+    // Convert DateTime to ISO8601 string for JSON encoding
+    if (createdAt is DateTime) {
+      data['createdAt'] = (createdAt as DateTime).toIso8601String();
+    } else {
+      data['createdAt'] = createdAt;
+    }
     return data;
   }
 }

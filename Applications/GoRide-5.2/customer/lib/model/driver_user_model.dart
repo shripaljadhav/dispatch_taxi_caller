@@ -57,16 +57,17 @@ class DriverUserModel {
       this.subscriptionPlan});
 
   DriverUserModel.fromJson(Map<String, dynamic> json) {
-    phoneNumber = json['phoneNumber'];
-    loginType = json['loginType'];
-    countryCode = json['countryCode'];
-    profilePic = json['profilePic'] ?? '';
-    documentVerification = json['documentVerification'];
-    fullName = json['fullName'];
-    isOnline = json['isOnline'];
-    id = json['id'];
-    serviceId = json['serviceId'];
-    fcmToken = json['fcmToken'];
+    phoneNumber = json['phoneNumber'] ?? json['phone_number'];
+    loginType = json['loginType'] ?? json['login_type'];
+    countryCode = json['countryCode'] ?? json['country_code'];
+    profilePic = json['profilePic'] ?? json['profile_pic'] ?? '';
+    documentVerification = json['documentVerification'] ?? json['document_verification'];
+    fullName = json['fullName'] ?? json['full_name'];
+    isOnline = json['isOnline'] ?? json['is_online'];
+    // Handle id as int or string
+    id = json['id']?.toString() ?? json['driver_id']?.toString();
+    serviceId = json['serviceId'] ?? json['service_id']?.toString();
+    fcmToken = json['fcmToken'] ?? json['fcm_token'];
     email = json['email'];
     vehicleInformation = json['vehicleInformation'] != null
         ? VehicleInformation.fromJson(json['vehicleInformation'])

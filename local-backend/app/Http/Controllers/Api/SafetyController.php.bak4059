@@ -1,0 +1,398 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Services\SafetyService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Safety Features Controller
+ * 
+ * Handles emergency SOS, ride sharing, and safety features
+ * 
+ * @OA\Tag(
+ *     name="Safety",
+ *     description="Safety features including SOS alerts and ride sharing"
+ * )
+ */
+class SafetyController extends Controller
+{
+    protected $safetyService;
+
+    public function __construct(SafetyService $safetyService)
+    {
+        $this->safetyService = $safetyService;
+    }
+
+    /**
+     * @OA\Post(
+     *     path="/mobile/safety/sos",
+     *     summary="Trigger emergency SOS alert",
+     *     description="Emergency SOS button - notifies emergency contacts, admin, and authorities. Use only in genuine emergencies.",
+     *     tags={"Safety", "Mobile Customer", "Mobile Driver"},
+     *     security={{"bearerAuth": {}}},
+     *     @OA\RequestBody(
+     *         required=true,
+     *         @OA\JsonContent(
+     *             required={"order_id"},
+     *             @OA\Property(property="order_id", type="integer", example=123, description="Active order ID"),
+     *             @OA\Property(property="latitude", type="number", format="float", example=18.664432, description="Current latitude"),
+     *             @OA\Property(property="longitude", type="number", format="float", example=73.8880295, description="Current longitude"),
+     *             @OA\Property(property="reason", type="string", example="Felt unsafe", description="Optional reason for SOS"),
+     *             @OA\Property(property="device_info", type="string", example="iPhone 13, iOS 15.2", description="Device information"),
+     *             @OA\Property(property="battery_level", type="integer", example=45, description="Battery percentage")
+     *         )
+     *     ),
+     *     @OA\Response(
+     *         response=200,
+     *         description="SOS alert sent successfully",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="message", type="string", example="Emergency alert sent successfully"),
+     *             @OA\Property(property="data", type="object",
+     *                 @OA\Property(property="alert_id", type="integer", example=456),
+     *                 @OA\Property(property="emergency_number", type="string", example="911"),
+     *                 @OA\Property(property="support_number", type="string", example="+1-800-SUPPORT"),
+     *                 @OA\Property(property="contacts_notified", type="boolean", example=true),
+     *                 @OA\Property(property="admin_notified", type="boolean", example=true)
+     *             )
+     *         )
+     *     ),
+     *     @OA\Response(response=401, description="User not authenticated"),
+     *     @OA\Response(response=422, description="Validation failed"),
+     *     @OA\Response(response=500, description="Failed to send alert")
+     * )
+     */
+    public function triggerSOS(Request $request)
+    {
+        try {
+            $user = $request->user();
+            $userId = null;
+            $userType = 'customer';
+            
+            if (!$user) {
+                // Try to get from API user context (JWT)
+                $apiUser = $request->get('api_user');
+                if ($apiUser && isset($apiUser['data'])) {
+                    $userData = is_array($apiUser['data']) ? $apiUser['data'] : (array) $apiUser['data'];
+                    $userId = $userData['user_id'] ?? null;
+                    $userType = $userData['user_type'] ?? 'customer';
+                    if (!$userId) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'User not authenticated',
+                        ], 401);
+                    }
+                } else {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'User not authenticated',
+                    ], 401);
+                }
+            } else {
+                $userId = $user->id;
+                $userType = $user->user_type ?? 'customer';
+            }
+
+            $validator = Validator::make($request->all(), [
+                'order_id' => 'required|integer|exists:orders,id',
+                'latitude' => 'nullable|numeric|between:-90,90',
+                'longitude' => 'nullable|numeric|between:-180,180',
+                'reason' => 'nullable|string|max:500',
+                'device_info' => 'nullable|string',
+                'battery_level' => 'nullable|integer|between:0,100',
+            ]);
+
+            if ($validator->fails()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validation failed',
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+
+            $result = $this->safetyService->triggerSOS(
+                $request->order_id,
+                $userId,
+                $userType,
+                $request->all()
+            );
+
+            return response()->json($result, $result['success'] ? 200 : 500);
+
+        } catch (\Exception $e) {
+            Log::error('SOS trigger failed', [
+                'user_id' => $user->id ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to send emergency alert',
+            ], 500);
+        }
+    }
+
+    /**
+     * @OA\Post(
+     *     path="/mobile/customer/orders/{id}/share",
+     *     summary="Share ride with emergency contacts",
+     *     description="Share real-time ride tracking with emergency contacts. They receive SMS/WhatsApp with tracking link.",
+     *     tags={"Safety", "Mobile Customer"},
+     *     security={{"bearerAuth": {}}},
+     *     @OA\Parameter(
+     *         name="id",
+     *         in="path",
+     *         required=true,
+     *         description="Order ID",
+     *         @OA\Schema(type="integer", example=123)
+     *     ),
+     *     @OA\RequestBody(
+     *         @OA\JsonContent(
+     *             @OA\Property(
+     *                 property="contact_ids",
+     *                 type="array",
+     *                 @OA\Items(type="integer"),
+     *                 example={1, 2, 3},
+     *                 description="Emergency contact IDs to share with. If empty, shares with all contacts."
+     *             )
+     *         )
+     *     ),
+     *     @OA\Response(
+     *         response=200,
+     *         description="Ride shared successfully",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="message", type="string", example="Ride shared successfully"),
+     *             @OA\Property(property="data", type="object",
+     *                 @OA\Property(property="contacts_notified", type="integer", example=3),
+     *                 @OA\Property(property="shares", type="array",
+     *                     @OA\Items(
+     *                         @OA\Property(property="contact_name", type="string", example="John Doe"),
+     *                         @OA\Property(property="notification_sent", type="boolean", example=true),
+     *                         @OA\Property(property="tracking_url", type="string", example="https://app.com/track/ABC123XY")
+     *                     )
+     *                 )
+     *             )
+     *         )
+     *     ),
+     *     @OA\Response(response=401, description="Customer not authenticated"),
+     *     @OA\Response(response=404, description="Order not found or no emergency contacts"),
+     *     @OA\Response(response=500, description="Failed to share ride")
+     * )
+     */
+    public function shareRide(Request $request, $id)
+    {
+        try {
+            $user = $request->user();
+            $userId = null;
+            
+            if (!$user) {
+                // Try to get from API user context (JWT)
+                $apiUser = $request->get('api_user');
+                if ($apiUser && isset($apiUser['data'])) {
+                    $userData = is_array($apiUser['data']) ? $apiUser['data'] : (array) $apiUser['data'];
+                    $userId = $userData['user_id'] ?? null;
+                    if (!$userId) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'User not authenticated',
+                        ], 401);
+                    }
+                } else {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'User not authenticated',
+                    ], 401);
+                }
+            } else {
+                $userId = $user->id;
+            }
+
+            $contactIds = $request->input('contact_ids', []);
+
+            $result = $this->safetyService->shareRideWithContacts(
+                $id,
+                $userId,
+                $contactIds
+            );
+
+            return response()->json($result, $result['success'] ? 200 : 404);
+
+        } catch (\Exception $e) {
+            Log::error('Share ride failed', [
+                'order_id' => $id,
+                'user_id' => $user->id ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to share ride',
+            ], 500);
+        }
+    }
+
+    /**
+     * @OA\Get(
+     *     path="/track/{shareCode}",
+     *     summary="Track shared ride (public endpoint)",
+     *     description="Public endpoint for emergency contacts to track a shared ride. No authentication required.",
+     *     tags={"Safety"},
+     *     @OA\Parameter(
+     *         name="shareCode",
+     *         in="path",
+     *         required=true,
+     *         description="Unique share code from tracking link",
+     *         @OA\Schema(type="string", example="ABC123XY")
+     *     ),
+     *     @OA\Response(
+     *         response=200,
+     *         description="Ride tracking information",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="data", type="object",
+     *                 @OA\Property(property="order_id", type="integer", example=123),
+     *                 @OA\Property(property="status", type="string", example="Ride Started"),
+     *                 @OA\Property(property="customer_name", type="string", example="Jane Doe"),
+     *                 @OA\Property(property="driver", type="object",
+     *                     @OA\Property(property="name", type="string", example="John Smith"),
+     *                     @OA\Property(property="phone", type="string", example="+1234567890"),
+     *                     @OA\Property(property="vehicle", type="string", example="ABC-1234"),
+     *                     @OA\Property(property="rating", type="number", format="float", example=4.8),
+     *                     @OA\Property(property="current_location", type="object",
+     *                         @OA\Property(property="latitude", type="number", example=18.664432),
+     *                         @OA\Property(property="longitude", type="number", example=73.8880295)
+     *                     )
+     *                 ),
+     *                 @OA\Property(property="pickup", type="object",
+     *                     @OA\Property(property="address", type="string", example="123 Main St"),
+     *                     @OA\Property(property="latitude", type="number", example=18.664432),
+     *                     @OA\Property(property="longitude", type="number", example=73.8880295)
+     *                 ),
+     *                 @OA\Property(property="dropoff", type="object",
+     *                     @OA\Property(property="address", type="string", example="456 Park Ave"),
+     *                     @OA\Property(property="latitude", type="number", example=18.554321),
+     *                     @OA\Property(property="longitude", type="number", example=73.7789012)
+     *                 ),
+     *                 @OA\Property(property="estimated_arrival", type="string", format="date-time"),
+     *                 @OA\Property(property="started_at", type="string", format="date-time")
+     *             )
+     *         )
+     *     ),
+     *     @OA\Response(response=404, description="Invalid or expired tracking link"),
+     *     @OA\Response(response=500, description="Failed to retrieve tracking")
+     * )
+     */
+    public function trackRide($shareCode)
+    {
+        try {
+            $result = $this->safetyService->getRideTracking($shareCode);
+            return response()->json($result, $result['success'] ? 200 : 404);
+
+        } catch (\Exception $e) {
+            Log::error('Track ride failed', [
+                'share_code' => $shareCode,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to retrieve tracking information',
+            ], 500);
+        }
+    }
+
+    /**
+     * @OA\Post(
+     *     path="/mobile/driver/orders/{id}/check-route",
+     *     summary="Check for route deviation",
+     *     description="Internal endpoint called periodically during ride to detect route deviation. Alerts customer if driver deviates significantly.",
+     *     tags={"Safety", "Mobile Driver"},
+     *     security={{"bearerAuth": {}}},
+     *     @OA\Parameter(
+     *         name="id",
+     *         in="path",
+     *         required=true,
+     *         description="Order ID",
+     *         @OA\Schema(type="integer", example=123)
+     *     ),
+     *     @OA\RequestBody(
+     *         required=true,
+     *         @OA\JsonContent(
+     *             required={"latitude", "longitude"},
+     *             @OA\Property(property="latitude", type="number", format="float", example=18.664432),
+     *             @OA\Property(property="longitude", type="number", format="float", example=73.8880295),
+     *             @OA\Property(property="threshold_km", type="number", format="float", example=2.0, description="Deviation threshold in km (default: 2.0)")
+     *         )
+     *     ),
+     *     @OA\Response(
+     *         response=200,
+     *         description="Route check completed",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="success", type="boolean", example=true),
+     *             @OA\Property(property="data", type="object",
+     *                 @OA\Property(property="is_deviated", type="boolean", example=false),
+     *                 @OA\Property(property="deviation_km", type="number", format="float", example=0.5),
+     *                 @OA\Property(property="threshold_km", type="number", format="float", example=2.0)
+     *             )
+     *         )
+     *     ),
+     *     @OA\Response(response=401, description="Driver not authenticated"),
+     *     @OA\Response(response=422, description="Validation failed"),
+     *     @OA\Response(response=500, description="Failed to check route")
+     * )
+     */
+    public function checkRoute(Request $request, $id)
+    {
+        try {
+            $validator = Validator::make($request->all(), [
+                'latitude' => 'required|numeric|between:-90,90',
+                'longitude' => 'required|numeric|between:-180,180',
+                'threshold_km' => 'nullable|numeric|min:0.5|max:10',
+            ]);
+
+            if ($validator->fails()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validation failed',
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+
+            $order = \App\Models\Order::find($id);
+            if (!$order) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Order not found',
+                ], 404);
+            }
+
+            $result = $this->safetyService->checkRouteDeviation(
+                $id,
+                $request->latitude,
+                $request->longitude,
+                $request->input('threshold_km', 2.0)
+            );
+
+            return response()->json($result, $result['success'] ? 200 : 500);
+
+        } catch (\Exception $e) {
+            Log::error('Route check failed', [
+                'order_id' => $id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to check route',
+            ], 500);
+        }
+    }
+}
+
+
+

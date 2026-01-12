@@ -170,7 +170,38 @@ class ProfileScreen extends StatelessWidget {
                                         const SizedBox(
                                           height: 10,
                                         ),
-                                        TextFieldThem.buildTextFiled(context, hintText: 'Email'.tr, controller: controller.emailController.value, enable: false),
+                                        TextFormField(
+                                          controller: controller.emailController.value,
+                                          enabled: true,
+                                          keyboardType: TextInputType.emailAddress,
+                                          decoration: InputDecoration(
+                                            isDense: true,
+                                            filled: true,
+                                            fillColor: themeChange.getThem() ? AppColors.darkTextField : AppColors.textField,
+                                            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                                            hintText: 'Email'.tr,
+                                            disabledBorder: OutlineInputBorder(
+                                              borderRadius: const BorderRadius.all(Radius.circular(4)),
+                                              borderSide: BorderSide(color: themeChange.getThem() ? AppColors.darkTextFieldBorder : AppColors.textFieldBorder, width: 1),
+                                            ),
+                                            focusedBorder: OutlineInputBorder(
+                                              borderRadius: const BorderRadius.all(Radius.circular(4)),
+                                              borderSide: BorderSide(color: themeChange.getThem() ? AppColors.darkTextFieldBorder : AppColors.textFieldBorder, width: 1),
+                                            ),
+                                            enabledBorder: OutlineInputBorder(
+                                              borderRadius: const BorderRadius.all(Radius.circular(4)),
+                                              borderSide: BorderSide(color: themeChange.getThem() ? AppColors.darkTextFieldBorder : AppColors.textFieldBorder, width: 1),
+                                            ),
+                                            errorBorder: OutlineInputBorder(
+                                              borderRadius: const BorderRadius.all(Radius.circular(4)),
+                                              borderSide: BorderSide(color: themeChange.getThem() ? AppColors.darkTextFieldBorder : AppColors.textFieldBorder, width: 1),
+                                            ),
+                                            border: OutlineInputBorder(
+                                              borderRadius: const BorderRadius.all(Radius.circular(4)),
+                                              borderSide: BorderSide(color: themeChange.getThem() ? AppColors.darkTextFieldBorder : AppColors.textFieldBorder, width: 1),
+                                            ),
+                                          ),
+                                        ),
                                         const SizedBox(
                                           height: 20,
                                         ),
@@ -219,11 +250,39 @@ class ProfileScreen extends StatelessWidget {
                                                 controller.profileImage.value = await ApiRepository().uploadFile(File(controller.profileImage.value)) ?? controller.profileImage.value;
                                               }
 
-                                              DriverUserModel driverUserModel = controller.driverModel.value;
-                                              driverUserModel.fullName = controller.fullNameController.value.text;
-                                              driverUserModel.profilePic = controller.profileImage.value;
+                                              // Handle email: validate and only send if valid
+                                              final emailText = controller.emailController.value.text.trim();
+                                              
+                                              // Basic email validation
+                                              bool isValidEmail = emailText.isNotEmpty && 
+                                                                  emailText != 'null' && 
+                                                                  emailText.contains('@') &&
+                                                                  emailText.contains('.') &&
+                                                                  emailText.length > 5;
+                                              
+                                              // If email is invalid but not empty, show error
+                                              if (emailText.isNotEmpty && emailText != 'null' && !isValidEmail) {
+                                                ShowToastDialog.closeLoader();
+                                                ShowToastDialog.showToast("Please enter a valid email address".tr);
+                                                return;
+                                              }
 
-                                              await ApiRepository().updateDriver(driverUserModel.id.toString(), driverUserModel.toJson()).then((value) {
+                                              // Create update payload - only include email if valid
+                                              final updateData = <String, dynamic>{
+                                                'full_name': controller.fullNameController.value.text,
+                                                'profile_pic': controller.profileImage.value.isNotEmpty && 
+                                                               Constant().hasValidUrl(controller.profileImage.value) == false
+                                                                 ? controller.profileImage.value
+                                                                 : (controller.driverModel.value.profilePic ?? ''),
+                                              };
+                                              
+                                              // Only add email if it's valid
+                                              if (isValidEmail) {
+                                                updateData['email'] = emailText;
+                                              }
+                                              // If email is empty/null, don't send it (backend will keep existing value)
+
+                                              await ApiRepository().updateDriver(controller.driverModel.value.id.toString(), updateData).then((value) {
                                                 ShowToastDialog.closeLoader();
                                                 controller.getData();
                                                 ShowToastDialog.showToast("Profile update successfully".tr);
